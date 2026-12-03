@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"strings"
 
-	"filippo.io/age"
+	"github.com/kushal1o1/bunker/internal/agekey"
 	"github.com/kushal1o1/bunker/internal/backup"
 	"github.com/kushal1o1/bunker/internal/config"
 	"github.com/kushal1o1/bunker/internal/model"
@@ -110,7 +110,7 @@ func (c *Config) Validate() error {
 	if c.Encryption.Recipient == "" {
 		return errors.New("encryption.recipient is required (bunker keygen --public on your laptop)")
 	}
-	if _, err := age.ParseX25519Recipient(c.Encryption.Recipient); err != nil {
+	if _, err := agekey.ParseRecipient(c.Encryption.Recipient); err != nil {
 		return fmt.Errorf("encryption.recipient %q is not an age public key (age1...): %w", c.Encryption.Recipient, err)
 	}
 	if c.Storage.Dir != "" {

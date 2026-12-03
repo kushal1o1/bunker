@@ -9,18 +9,19 @@ import (
 	"path/filepath"
 
 	"filippo.io/age"
+	"github.com/kushal1o1/bunker/internal/agekey"
 	"github.com/kushal1o1/bunker/internal/model"
 	"github.com/kushal1o1/bunker/internal/pathexp"
 )
 
 // LoadRecipient parses the age identity file and returns the corresponding
 // public recipient used for encryption.
-func LoadRecipient(identityPath string) (*age.X25519Recipient, error) {
-	id, err := LoadIdentity(identityPath)
+func LoadRecipient(identityPath string) (agekey.Recipient, error) {
+	key, err := LoadIdentity(identityPath)
 	if err != nil {
 		return nil, err
 	}
-	return id.Recipient(), nil
+	return key.Recipient, nil
 }
 
 // ResolveRecipient returns the public key backups are encrypted to.
@@ -29,23 +30,23 @@ func LoadRecipient(identityPath string) (*age.X25519Recipient, error) {
 // as before. With it, the identity file is optional: when it is present on
 // this machine it must belong to the same key, so a typo in recipient cannot
 // produce backups that the key you hold cannot open.
-func ResolveRecipient(enc model.EncryptionSpec) (*age.X25519Recipient, error) {
+func ResolveRecipient(enc model.EncryptionSpec) (agekey.Recipient, error) {
 	identityPath := pathexp.Expand(enc.Identity)
 	if enc.Recipient == "" {
 		return LoadRecipient(identityPath)
 	}
-	rcpt, err := age.ParseX25519Recipient(enc.Recipient)
+	rcpt, err := agekey.ParseRecipient(enc.Recipient)
 	if err != nil {
 		return nil, fmt.Errorf("encryption.recipient: %w", err)
 	}
 	if _, err := os.Stat(identityPath); errors.Is(err, fs.ErrNotExist) {
 		return rcpt, nil
 	}
-	id, err := LoadIdentity(identityPath)
+	key, err := LoadIdentity(identityPath)
 	if err != nil {
 		return nil, err
 	}
-	if got := id.Recipient().String(); got != rcpt.String() {
+	if got := key.Recipient.String(); got != rcpt.String() {
 		return nil, fmt.Errorf("encryption.recipient %s does not match the identity at %s (public key %s): "+
 			"backups would not open with that key; fix one of them", rcpt, identityPath, got)
 	}
@@ -59,23 +60,23 @@ func ResolveRecipient(enc model.EncryptionSpec) (*age.X25519Recipient, error) {
 // TODO: support more than one identity in the file (age lets you keep old
 // and new keys side by side so a snapshot written before a key rotation
 // still verifies). Today only ids[0] is considered.
-func LoadIdentity(identityPath string) (*age.X25519Identity, error) {
+func LoadIdentity(identityPath string) (agekey.Key, error) {
 	data, err := os.ReadFile(identityPath)
 	if err != nil {
-		return nil, fmt.Errorf("read age identity %q (run 'bunker keygen' to create it): %w", identityPath, err)
+		return agekey.Key{}, fmt.Errorf("read age identity %q (run 'bunker keygen' to create it): %w", identityPath, err)
 	}
 	ids, err := age.ParseIdentities(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("parse age identity %q: %w", identityPath, err)
+		return agekey.Key{}, fmt.Errorf("parse age identity %q: %w", identityPath, err)
 	}
 	if len(ids) == 0 {
-		return nil, fmt.Errorf("age identity %q contains no identities", identityPath)
+		return agekey.Key{}, fmt.Errorf("age identity %q contains no identities", identityPath)
 	}
-	id, ok := ids[0].(*age.X25519Identity)
-	if !ok {
-		return nil, fmt.Errorf("unsupported identity type in %q", identityPath)
+	key, err := agekey.NewKey(ids[0])
+	if err != nil {
+		return agekey.Key{}, fmt.Errorf("age identity %q: %w", identityPath, err)
 	}
-	return id, nil
+	return key, nil
 }
 
 // GenerateIdentity writes a fresh age keypair to path (0600) and returns the
@@ -92,6 +93,8 @@ func GenerateIdentity(path string) (string, error) {
 // temporary file that is renamed over the old one, so a failed write never
 // leaves the path without a key.
 func ReplaceIdentity(path string) (string, error) {
+	// Still classic X25519 here; post-quantum keys become the default in a
+	// separate step.
 	id, err := age.GenerateX25519Identity()
 	if err != nil {
 		return "", fmt.Errorf("generate age identity: %w", err)
@@ -132,9 +135,9 @@ func writeKey(f *os.File, data string) error {
 
 // FindIdentity returns the public key of the identity at identityPath.
 func FindIdentity(identityPath string) (string, error) {
-	id, err := LoadIdentity(identityPath)
+	key, err := LoadIdentity(identityPath)
 	if err != nil {
 		return "", err
 	}
-	return id.Recipient().String(), nil
+	return key.Recipient.String(), nil
 }

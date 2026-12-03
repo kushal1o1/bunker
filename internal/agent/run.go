@@ -7,7 +7,7 @@ import (
 	"io"
 	"time"
 
-	"filippo.io/age"
+	"github.com/kushal1o1/bunker/internal/agekey"
 	"github.com/kushal1o1/bunker/internal/backup"
 	"github.com/kushal1o1/bunker/internal/execx"
 )
@@ -72,7 +72,7 @@ func (r *Runner) RunOnce(ctx context.Context) (*Status, error) {
 }
 
 func (r *Runner) snapshot(ctx context.Context) (*backup.Manifest, error) {
-	recipient, err := age.ParseX25519Recipient(r.Cfg.Encryption.Recipient)
+	recipient, err := agekey.ParseRecipient(r.Cfg.Encryption.Recipient)
 	if err != nil {
 		return nil, fmt.Errorf("encryption.recipient: %w", err)
 	}

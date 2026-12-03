@@ -109,12 +109,12 @@ func (v *Verifier) Verify(ctx context.Context, server, snapshot string) (*Verify
 		return nil, err
 	}
 
-	id, err := LoadIdentity(pathexp.Expand(v.Cfg.Encryption.Identity))
+	key, err := LoadIdentity(pathexp.Expand(v.Cfg.Encryption.Identity))
 	if err != nil {
 		return nil, err
 	}
 
-	keyID := id.Recipient().String()
+	keyID := key.Recipient.String()
 	res := &VerifyResult{
 		Server:    server,
 		Snapshot:  snapshot,
@@ -126,7 +126,7 @@ func (v *Verifier) Verify(ctx context.Context, server, snapshot string) (*Verify
 	if l, ok := store.(*LocalStore); ok {
 		res.Dir = SnapshotDir(l.Dir, server, snapshot)
 	}
-	decryptWith := id
+	decryptWith := key.Identity
 	if res.NoKey {
 		decryptWith = nil
 	}
@@ -176,7 +176,7 @@ func artifactPath(store Store, server, snapshot, file string) string {
 // Decryption proves the artifact is readable: age, then zstd to io.Discard.
 // Both formats put headers and trailers around the payload, so a partial copy
 // fails here even if its first bytes look fine.
-func checkArtifact(r io.Reader, entry ArtifactEntry, id *age.X25519Identity) (sizeOK, sumOK, decryptOK bool, err error) {
+func checkArtifact(r io.Reader, entry ArtifactEntry, id age.Identity) (sizeOK, sumOK, decryptOK bool, err error) {
 	h := sha256.New()
 	counted := &countWriter{}
 	tee := io.TeeReader(r, io.MultiWriter(h, counted))
@@ -197,7 +197,7 @@ func checkArtifact(r io.Reader, entry ArtifactEntry, id *age.X25519Identity) (si
 	return sizeOK, sumOK, decErr == nil, decErr
 }
 
-func decrypt(r io.Reader, id *age.X25519Identity) error {
+func decrypt(r io.Reader, id age.Identity) error {
 	ar, err := age.Decrypt(r, id)
 	if err != nil {
 		return fmt.Errorf("age decrypt: %w", err)
