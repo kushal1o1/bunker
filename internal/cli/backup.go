@@ -370,7 +370,7 @@ func runVerify(cmd *cobra.Command, args []string, remote bool) error {
 		fmt.Fprintf(w, "  %s\t%s\t%s\t%s\n", a.Entry.File, verifySize(a), verifySum(a), verifyDecrypt(a))
 	}
 	if res.NoKey {
-		fmt.Fprintf(w, "\n  NO KEY: manifest recipient %s != local identity %s\n", agekey.Short(res.Recipient), agekey.Short(res.KeyID))
+		fmt.Fprintf(w, "\n  NO KEY: no key in %s matches manifest recipient %s\n", cfg.Encryption.Identity, agekey.Short(res.Recipient))
 	}
 	n := countReadable(res)
 	verb := "OK"

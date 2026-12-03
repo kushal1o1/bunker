@@ -202,3 +202,34 @@ func TestVerifyUnknownServerAndSnapshot(t *testing.T) {
 		t.Fatal("expected no-such-snapshot error")
 	}
 }
+
+// After keygen --rotate, new backups use the new post-quantum key and a
+// snapshot made with the old key must still verify and decrypt.
+func TestVerifyAfterRotateUsesTheOldKey(t *testing.T) {
+	cfg, res := createSnapshot(t, stdResponder)
+	identity := cfg.Encryption.Identity
+	oldPub, err := backup.FindIdentity(identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	newPub, kept, err := backup.RotateIdentity(identity)
+	if err != nil {
+		t.Fatalf("RotateIdentity: %v", err)
+	}
+	if kept != 1 || !strings.HasPrefix(newPub, "age1pq1") {
+		t.Fatalf("rotate: kept %d, new key %.12s...; want 1 kept and a post-quantum key", kept, newPub)
+	}
+	if got, _ := backup.LoadRecipient(identity); got.String() != newPub {
+		t.Error("new backups should encrypt to the new key")
+	}
+	info, err := os.Stat(identity)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("key file mode = %v, %v; want 0600", info.Mode().Perm(), err)
+	}
+
+	vres := verifySnapshot(t, cfg, res)
+	if !vres.OK() || vres.NoKey || vres.KeyID != oldPub {
+		t.Fatalf("old snapshot after rotate: OK=%v NoKey=%v key=%.16s; want OK with the old key", vres.OK(), vres.NoKey, vres.KeyID)
+	}
+}

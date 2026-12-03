@@ -38,7 +38,7 @@ type VerifyResult struct {
 	Dir       string // local snapshot folder, "" for S3
 	Where     string // the store: a path or s3://bucket/prefix
 	Recipient string // recipient recorded in the manifest
-	KeyID     string // recipient of the local identity
+	KeyID     string // the local key used: the one matching Recipient, else the newest
 	NoKey     bool
 	Artifacts []ArtifactStatus
 }
@@ -110,19 +110,24 @@ func (v *Verifier) Verify(ctx context.Context, server, snapshot string) (*Verify
 		return nil, err
 	}
 
-	key, err := LoadIdentity(pathexp.Expand(v.Cfg.Encryption.Identity))
+	keys, err := LoadKeys(pathexp.Expand(v.Cfg.Encryption.Identity))
 	if err != nil {
 		return nil, err
 	}
+	// The key this snapshot was encrypted to, from every key in the file:
+	// after `keygen --rotate` older snapshots use an older key.
+	key, found := KeyFor(keys, man.Recipient)
+	if !found {
+		key = keys[0]
+	}
 
-	keyID := key.Recipient.String()
 	res := &VerifyResult{
 		Server:    server,
 		Snapshot:  snapshot,
 		Where:     store.Where(),
 		Recipient: man.Recipient,
-		KeyID:     keyID,
-		NoKey:     man.Recipient != keyID,
+		KeyID:     key.Recipient.String(),
+		NoKey:     !found,
 	}
 	if l, ok := store.(*LocalStore); ok {
 		res.Dir = SnapshotDir(l.Dir, server, snapshot)

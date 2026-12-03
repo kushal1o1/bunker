@@ -12,22 +12,32 @@ import (
 )
 
 func newKeygenCmd() *cobra.Command {
-	var force, public bool
+	var force, public, rotate bool
 	cmd := &cobra.Command{
 		Use:   "keygen",
 		Short: "generate an age encryption identity",
-		Long: `Create the age keypair that encrypts every backup, at encryption.identity
-from bunker.yaml (0600). Refuses to overwrite an existing identity. --force
-replaces it, and every snapshot made with the old key becomes undecryptable.
---public prints the public key of the existing identity, for
-encryption.recipient.`,
+		Long: `Create the post-quantum age keypair that encrypts every backup, at
+encryption.identity from bunker.yaml (0600). Refuses to overwrite an
+existing identity.
+
+--rotate adds a new post-quantum key at the top of the file and keeps the
+older keys below it: new backups use the new key, and older snapshots still
+verify. Use it to move from a classic key to a post-quantum one.
+
+--public prints the public key of the newest key, for encryption.recipient.
+
+--force replaces the whole file, and every snapshot made with the old keys
+becomes undecryptable.`,
 		Example: `  # first-time setup
   bunker keygen
 
   # print the public key, for encryption.recipient on a backup machine
   bunker keygen --public
 
-  # rotate the key (old snapshots can no longer be decrypted)
+  # switch to a new key, keeping the old one for older snapshots
+  bunker keygen --rotate
+
+  # throw the old key away (old snapshots can no longer be decrypted)
   bunker keygen --force`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -47,6 +57,18 @@ encryption.recipient.`,
 				return nil
 			case force:
 				return forceGenerate(out, path)
+			case rotate:
+				pub, kept, err := backup.RotateIdentity(path)
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(out, "added a new post-quantum key at the top of %s\n", path)
+				fmt.Fprintf(out, "kept %d older key(s), so older snapshots still verify\n", kept)
+				fmt.Fprintf(out, "public key: %s\n", pub)
+				fmt.Fprintln(out, "\nNew backups from this machine use the new key. Agents keep using the old one")
+				fmt.Fprintln(out, "until you put this public key in encryption.recipient of each agent.yaml,")
+				fmt.Fprintln(out, "and in bunker.yaml if encryption.recipient is set there.")
+				return nil
 			}
 			pub, err := backup.GenerateIdentity(path)
 			if err != nil {
@@ -59,7 +81,8 @@ encryption.recipient.`,
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "overwrite an existing identity")
 	cmd.Flags().BoolVar(&public, "public", false, "print the public key of the existing identity")
-	cmd.MarkFlagsMutuallyExclusive("force", "public")
+	cmd.Flags().BoolVar(&rotate, "rotate", false, "add a new post-quantum key, keeping the older keys")
+	cmd.MarkFlagsMutuallyExclusive("force", "public", "rotate")
 	return cmd
 }
 
