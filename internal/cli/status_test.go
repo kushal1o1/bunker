@@ -26,7 +26,9 @@ func agentSetup(t *testing.T) (cfgPath string, remote *memStore) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := strings.Replace(string(data), "servers:\n", "servers:\n  web-01:\n    agent: true\n", 1)
+	// The pull server's fixture snapshots have fixed old dates: a long
+	// status.max_age keeps them from counting as stale.
+	cfg := strings.Replace(string(data), "servers:\n", "servers:\n  web-01:\n    agent: true\n", 1) + "status:\n  max_age: 3650d\n"
 	if err := os.WriteFile(cfgPath, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -176,6 +178,13 @@ func (f failingList) List(ctx context.Context, server string) ([]backup.Snapshot
 	return f.memStore.List(ctx, server)
 }
 
+func (f failingList) SnapshotIDs(ctx context.Context, server string) ([]string, error) {
+	if server == f.server {
+		return nil, errors.New("access denied")
+	}
+	return f.memStore.SnapshotIDs(ctx, server)
+}
+
 func TestStatusOneServerFailingDoesNotHideOthers(t *testing.T) {
 	cfgPath, remote := agentSetup(t)
 	storage := filepath.Join(filepath.Dir(cfgPath), "store")
@@ -213,5 +222,27 @@ func TestStatusOneServerFailingDoesNotHideOthers(t *testing.T) {
 	}
 	if !strings.Contains(errOut.String(), "checking 0/2 servers...") || strings.Contains(out.String(), "checking") {
 		t.Errorf("progress belongs on stderr only:\nstdout:\n%s\nstderr:\n%q", out.String(), errOut.String())
+	}
+}
+
+func TestStatusStale(t *testing.T) {
+	cfgPath, remote := agentSetup(t)
+	putAgentStatus(t, remote, agent.Status{Agent: "web-01", OK: true, Finished: time.Now().Add(-6 * time.Hour)})
+	// web-01's newest snapshot is 6h old: fine under the global max_age,
+	// stale under its own max_age of 2h.
+	if err := ExecuteContext(context.Background(), []string{"-c", cfgPath, "status", "web-01"}); err != nil {
+		t.Fatalf("within max_age: %v", err)
+	}
+	data, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := strings.Replace(string(data), "    agent: true\n", "    agent: true\n    max_age: 2h\n", 1)
+	if err := os.WriteFile(cfgPath, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err = ExecuteContext(context.Background(), []string{"-c", cfgPath, "status", "web-01"})
+	if err == nil || !strings.Contains(err.Error(), "web-01 (no snapshot newer than 2h)") {
+		t.Fatalf("err = %v, want web-01 flagged as stale", err)
 	}
 }

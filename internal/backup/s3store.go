@@ -246,21 +246,13 @@ func s3Err(key string, err error) error {
 // List finds snapshot "folders" under the server's prefix and reads each
 // manifest. Keys that are not snapshot IDs are ignored, as locally.
 func (s *S3Store) List(ctx context.Context, server string) ([]SnapshotInfo, error) {
-	base := s.prefix + server + "/"
-	var out []SnapshotInfo
-	for obj := range s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: base}) {
-		if obj.Err != nil {
-			return nil, fmt.Errorf("s3 list %s: %w", base, obj.Err)
-		}
-		if !strings.HasSuffix(obj.Key, "/") {
-			continue
-		}
-		id := strings.TrimSuffix(strings.TrimPrefix(obj.Key, base), "/")
-		created, err := time.Parse(snapshotLayout, id)
-		if err != nil {
-			continue
-		}
-
+	ids, err := s.SnapshotIDs(ctx, server)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SnapshotInfo, 0, len(ids))
+	for _, id := range ids {
+		created, _ := time.Parse(snapshotLayout, id)
 		info := SnapshotInfo{ID: id, Created: created}
 		man, err := s.readManifest(ctx, server, id)
 		switch {
@@ -273,8 +265,28 @@ func (s *S3Store) List(ctx context.Context, server string) ([]SnapshotInfo, erro
 		}
 		out = append(out, info)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
 	return out, nil
+}
+
+// SnapshotIDs is one LIST of the server's snapshot "folders", newest first.
+func (s *S3Store) SnapshotIDs(ctx context.Context, server string) ([]string, error) {
+	base := s.prefix + server + "/"
+	var ids []string
+	for obj := range s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: base}) {
+		if obj.Err != nil {
+			return nil, fmt.Errorf("s3 list %s: %w", base, obj.Err)
+		}
+		if !strings.HasSuffix(obj.Key, "/") {
+			continue
+		}
+		id := strings.TrimSuffix(strings.TrimPrefix(obj.Key, base), "/")
+		if _, err := time.Parse(snapshotLayout, id); err != nil {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(ids)))
+	return ids, nil
 }
 
 func (s *S3Store) Manifest(ctx context.Context, server, snapshot string) (*Manifest, error) {
