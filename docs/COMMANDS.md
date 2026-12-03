@@ -445,18 +445,22 @@ bunker status web-01 db-02
 No flags.
 
 ```
-SERVER  MODE   LAST SNAPSHOT        AGE   SIZE      LAST RUN
-db-02   pull   2026-11-22T09-12-03  20m   42.0 MB   -
-web-01  agent  2026-11-22T03-00-00  6h    161.6 MB  ok 6h ago
-web-02  agent  2026-11-21T03-00-00  1d6h  80.0 MB   FAILED 6h ago: pg_dump exit 1: password authentication failed for user "bunker"
+SERVER  MODE   LAST SNAPSHOT        AGE       SIZE       LAST RUN
+db-02   pull   2026-11-22T09-12-03  20m       42.0 MB    -
+web-01  agent  2026-11-22T03-00-00  6h        161.6 MB   ok 6h ago
+web-02  agent  2026-11-19T03-00-00  3d6h !    80.0 MB    ok 3d6h ago
 
-Error: 1 server(s) need attention
+Error: 1 server(s) need attention: web-02 (no snapshot newer than 36h)
 ```
 
 Notes:
 
-- Exit code `1` when a server needs attention: an agent's last run failed, or
-  a server has no complete snapshot. Run it from cron to get told.
+- Exit code `1` when a server needs attention: it has no complete snapshot,
+  its newest one is older than `max_age` (default `36h`, marked `!` under
+  `AGE`), or its agent's last run failed. The error line names each server and
+  why. Run it from cron to get told.
+- Set `max_age` per server for ones backed up less often; see
+  [configuration](configuration.md#status).
 - `no report yet` means the agent has not finished a run.
 - Pull servers show `-` under `LAST RUN`: the snapshot age says it all.
 

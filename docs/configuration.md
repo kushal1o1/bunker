@@ -62,6 +62,9 @@ retention:
   weekly: 4
   monthly: 6
 
+status:
+  max_age: 36h          # bunker status flags a server whose newest snapshot is older
+
 concurrency: 3
 ```
 
@@ -87,6 +90,7 @@ It is also the folder name under `storage.dir`.
 | `backup.postgres.host` | string | | no | passed as `pg_dump -h`; leave empty to use the local socket |
 | `backup.postgres.port` | int | | no | passed as `pg_dump -p` |
 | `backup.paths` | list of paths | | see below | absolute folders or files on the server to archive with `tar` |
+| `max_age` | duration | `status.max_age` | no | overrides `status.max_age` for this server, e.g. `8d` for weekly backups |
 
 Each server needs at least one entry in `backup.postgres.dbs` or in
 `backup.paths`. It can have both.
@@ -138,6 +142,25 @@ Where you set a location is where snapshots go. See [Storage](#storage-local-s3-
 
 These are used by `bunker retention apply`. Setting a value to `0` means "use the
 default". See [Retention](retention.md) for exactly how the policy decides.
+
+### status
+
+| Field | Type | Default | Required | Notes |
+|---|---|---|---|---|
+| `status.max_age` | duration | `36h` | no | how old a server's newest snapshot may be before `bunker status` flags it |
+
+Write it as `36h`, `90m`, `8d` or `1d12h`. At the top it applies to every
+server; a server's own `max_age` wins:
+
+```yaml
+status:
+  max_age: 36h        # every server: backed up daily
+
+servers:
+  archive-01:
+    agent: true
+    max_age: 8d       # this one: weekly
+```
 
 ### concurrency
 
@@ -381,6 +404,8 @@ bunker refuses to start when:
 - a server has neither `postgres.dbs` nor `paths`
 - a database name or a path is an empty string
 - `concurrency` is less than 1
+- `max_age` (top or per server) is not more than zero, or not written like
+  `36h` or `8d`
 - `storage.s3` has no `endpoint` or `bucket`, or the endpoint has no
   `https://` / `http://` or contains a path
 - `encryption.recipient` is not an age public key (`age1...`)
