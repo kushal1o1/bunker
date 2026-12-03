@@ -69,11 +69,13 @@ func (m *memStatus) get(t *testing.T, server string) agent.Status {
 	return st
 }
 
-// setup returns an agent config encrypting to a fresh key, and the path of
-// that key's private half (which, on a real setup, only the laptop has).
+// setup returns an agent config encrypting to a fresh post-quantum key, and
+// the path of that key's private half (which, on a real setup, only the
+// laptop has). backup's e2e test keeps a classic X25519 key, so both kinds
+// are backed up and verified.
 func setup(t *testing.T) (*agent.Config, string) {
 	t.Helper()
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}

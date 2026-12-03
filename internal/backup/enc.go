@@ -79,7 +79,7 @@ func LoadIdentity(identityPath string) (agekey.Key, error) {
 	return key, nil
 }
 
-// GenerateIdentity writes a fresh age keypair to path (0600) and returns the
+// GenerateIdentity writes a fresh post-quantum age keypair to path (0600) and returns the
 // public key. It refuses to touch an existing file.
 func GenerateIdentity(path string) (string, error) {
 	if _, err := os.Stat(path); err == nil {
@@ -88,14 +88,14 @@ func GenerateIdentity(path string) (string, error) {
 	return ReplaceIdentity(path)
 }
 
-// ReplaceIdentity writes a fresh age keypair to path (0600), replacing any
+// ReplaceIdentity writes a fresh post-quantum age keypair to path (0600), replacing any
 // file already there, and returns the public key. The new key goes to a
 // temporary file that is renamed over the old one, so a failed write never
 // leaves the path without a key.
 func ReplaceIdentity(path string) (string, error) {
-	// Still classic X25519 here; post-quantum keys become the default in a
-	// separate step.
-	id, err := age.GenerateX25519Identity()
+	// A post-quantum key: classic X25519 keys could be broken by a future
+	// quantum computer, and backups are kept for a long time.
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		return "", fmt.Errorf("generate age identity: %w", err)
 	}
