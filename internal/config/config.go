@@ -31,6 +31,9 @@ const (
 	DefaultRetentionD  = 7
 	DefaultRetentionW  = 4
 	DefaultRetentionM  = 6
+	// DefaultMaxAge suits a daily backup: one missed day is flagged by the
+	// next morning.
+	DefaultMaxAge = 36 * time.Hour
 )
 
 type Config struct {
@@ -38,6 +41,7 @@ type Config struct {
 	Storage     model.StorageSpec           `json:"storage" yaml:"storage"`
 	Retention   model.RetentionSpec         `json:"retention" yaml:"retention"`
 	Encryption  model.EncryptionSpec        `json:"encryption" yaml:"encryption"`
+	Status      model.StatusSpec            `json:"status" yaml:"status"`
 	Concurrency int                         `json:"concurrency" yaml:"concurrency"`
 
 	Path string `json:"-"`
@@ -91,6 +95,9 @@ func (c *Config) setDefaults() {
 	}
 	if c.Encryption.Identity == "" {
 		c.Encryption.Identity = DefaultIdentity
+	}
+	if c.Status.MaxAge == 0 {
+		c.Status.MaxAge = model.MaxAge(DefaultMaxAge)
 	}
 	c.Encryption.Recipient = strings.TrimSpace(c.Encryption.Recipient)
 
@@ -178,6 +185,15 @@ func validateAgentServer(name string, s model.ServerSpec, hasS3 bool) error {
 		return fmt.Errorf("server %q: agent servers push to S3: set storage.s3 to the same bucket and prefix as its agent.yaml", name)
 	}
 	return nil
+}
+
+// MaxAge is how old a server's newest snapshot may be before status flags
+// it: its own max_age, else status.max_age.
+func (c *Config) MaxAge(server string) time.Duration {
+	if m := c.Servers[server].MaxAge; m > 0 {
+		return time.Duration(m)
+	}
+	return time.Duration(c.Status.MaxAge)
 }
 
 // PullServers are the servers this machine backs up over SSH, sorted.

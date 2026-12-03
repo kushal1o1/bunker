@@ -11,6 +11,7 @@ import (
 
 	"github.com/kushal1o1/bunker/internal/agent"
 	"github.com/kushal1o1/bunker/internal/backup"
+	"github.com/kushal1o1/bunker/internal/model"
 	"github.com/spf13/cobra"
 )
 
@@ -27,8 +28,9 @@ func newStatusCmd() *cobra.Command {
 size, and for servers with agent: true the result of the agent's last run
 (read from <name>/status.json in S3). Nothing on the servers is contacted.
 
-Exits 1 when a server needs attention: an agent's last run failed, or a
-server has no complete snapshot. Run it from cron to get told.`,
+Exits 1 when a server needs attention: it has no complete snapshot, its
+newest one is older than max_age (default 36h, marked "!" in AGE), or its
+agent's last run failed. Run it from cron to get told.`,
 		Example: `  # every server
   bunker status
 
@@ -66,7 +68,7 @@ func runStatus(cmd *cobra.Command, args []string) error {
 	}
 	out := cmd.OutOrStdout()
 	printRow := func(r statusRow) {
-		fmt.Fprintf(out, "%-*s  %-5s  %-19s  %-6s  %-9s  %s\n", nameWidth, r.name, r.mode, r.snap, r.age, r.size, r.lastRun)
+		fmt.Fprintf(out, "%-*s  %-5s  %-19s  %-8s  %-9s  %s\n", nameWidth, r.name, r.mode, r.snap, r.age, r.size, r.lastRun)
 	}
 	printRow(statusRow{name: "SERVER", mode: "MODE", snap: "LAST SNAPSHOT", age: "AGE", size: "SIZE", lastRun: "LAST RUN"})
 
@@ -86,13 +88,14 @@ func runStatus(cmd *cobra.Command, args []string) error {
 	for i, name := range targets {
 		go func() {
 			sem <- struct{}{}
-			rows[i] = serverStatus(ctx, cfg.Servers[name].Agent, stores, name, now)
+			rows[i] = serverStatus(ctx, cfg.Servers[name].Agent, cfg.MaxAge(name), stores, name, now)
 			<-sem
 			doneCh <- i
 		}()
 	}
 
-	attention, next := 0, 0
+	var attention []string
+	next := 0
 	progress(0)
 	for done := 1; done <= len(targets); done++ {
 		finished[<-doneCh] = true
@@ -100,8 +103,8 @@ func runStatus(cmd *cobra.Command, args []string) error {
 			clearLine()
 			for next < len(targets) && finished[next] {
 				printRow(rows[next])
-				if rows[next].bad {
-					attention++
+				if p := rows[next].problem; p != "" {
+					attention = append(attention, rows[next].name+" ("+p+")")
 				}
 				next++
 			}
@@ -110,43 +113,57 @@ func runStatus(cmd *cobra.Command, args []string) error {
 			progress(done)
 		}
 	}
-	if attention > 0 {
-		return fmt.Errorf("%d server(s) need attention", attention)
+	if len(attention) > 0 {
+		return fmt.Errorf("%d server(s) need attention: %s", len(attention), strings.Join(attention, ", "))
 	}
 	return nil
 }
 
 type statusRow struct {
 	name, mode, snap, age, size, lastRun string
-	bad                                  bool
+	// problem says why the server needs attention; empty when it does not.
+	problem string
 }
 
-// serverStatus is one server's row. bad means it needs attention: no
-// complete snapshot, a failed agent run, or snapshots that cannot be listed.
-func serverStatus(ctx context.Context, isAgent bool, stores *backup.Stores, name string, now time.Time) statusRow {
+// serverStatus is one server's row. It needs attention when its snapshots
+// cannot be listed, it has no complete snapshot, the newest one is older
+// than maxAge, or its agent's last run failed.
+func serverStatus(ctx context.Context, isAgent bool, maxAge time.Duration, stores *backup.Stores, name string, now time.Time) statusRow {
 	r := statusRow{name: name, mode: "pull", snap: "none", age: "-", size: "-", lastRun: "-"}
 	if isAgent {
 		r.mode = "agent"
 	}
 	snaps, err := listMerged(ctx, stores, name)
 	if err != nil {
-		r.snap, r.lastRun, r.bad = "-", "cannot list snapshots: "+clip(oneLine(err), 100), true
+		r.snap, r.lastRun = "-", "cannot list snapshots: "+clip(oneLine(err), 100)
+		r.problem = "cannot list snapshots"
 		return r
 	}
+	var problems []string
 	found := false
 	for _, s := range snaps {
 		if s.complete() {
-			r.snap, r.age, r.size = s.id, humanAge(now.Sub(s.created)), backup.HumanBytes(s.size())
+			age := now.Sub(s.created)
+			r.snap, r.age, r.size = s.id, humanAge(age), backup.HumanBytes(s.size())
+			if age > maxAge {
+				r.age += " !"
+				problems = append(problems, "no snapshot newer than "+model.FormatMaxAge(maxAge))
+			}
 			found = true
 			break
 		}
 	}
-	r.bad = !found
+	if !found {
+		problems = append(problems, "no complete snapshot")
+	}
 	if isAgent {
 		var failed bool
 		r.lastRun, failed = agentLastRun(ctx, stores.Remote, name, now)
-		r.bad = r.bad || failed
+		if failed {
+			problems = append(problems, "last agent run failed")
+		}
 	}
+	r.problem = strings.Join(problems, "; ")
 	return r
 }
 

@@ -10,6 +10,9 @@ type ServerSpec struct {
 	// pushes to S3. This machine never connects to it: pull skips it, while
 	// list, verify, retention and status read its snapshots from S3.
 	Agent bool `json:"agent,omitempty" yaml:"agent,omitempty"`
+	// MaxAge overrides status.max_age for this server, e.g. "8d" for weekly
+	// backups.
+	MaxAge MaxAge `json:"max_age,omitempty" yaml:"max_age,omitempty"`
 }
 
 type SSHConfig struct {
