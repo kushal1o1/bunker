@@ -178,6 +178,13 @@ func (f failingList) List(ctx context.Context, server string) ([]backup.Snapshot
 	return f.memStore.List(ctx, server)
 }
 
+func (f failingList) SnapshotIDs(ctx context.Context, server string) ([]string, error) {
+	if server == f.server {
+		return nil, errors.New("access denied")
+	}
+	return f.memStore.SnapshotIDs(ctx, server)
+}
+
 func TestStatusOneServerFailingDoesNotHideOthers(t *testing.T) {
 	cfgPath, remote := agentSetup(t)
 	storage := filepath.Join(filepath.Dir(cfgPath), "store")

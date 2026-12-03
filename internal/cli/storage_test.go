@@ -103,17 +103,25 @@ func (m *memStore) Open(_ context.Context, server, snapshot, file string) (io.Re
 	return io.NopCloser(bytes.NewReader(data)), nil
 }
 
-func (m *memStore) List(ctx context.Context, server string) ([]backup.SnapshotInfo, error) {
+func (m *memStore) SnapshotIDs(_ context.Context, server string) ([]string, error) {
 	m.mu.Lock()
-	ids := map[string]bool{}
+	defer m.mu.Unlock()
+	seen := map[string]bool{}
+	var ids []string
 	for k := range m.files {
-		if parts := strings.SplitN(k, "/", 3); parts[0] == server {
-			ids[parts[1]] = true
+		if parts := strings.SplitN(k, "/", 3); parts[0] == server && !seen[parts[1]] {
+			seen[parts[1]] = true
+			ids = append(ids, parts[1])
 		}
 	}
-	m.mu.Unlock()
+	sort.Sort(sort.Reverse(sort.StringSlice(ids)))
+	return ids, nil
+}
+
+func (m *memStore) List(ctx context.Context, server string) ([]backup.SnapshotInfo, error) {
+	ids, _ := m.SnapshotIDs(ctx, server)
 	var out []backup.SnapshotInfo
-	for id := range ids {
+	for _, id := range ids {
 		created, _ := time.Parse("2006-01-02T15-04-05", id)
 		info := backup.SnapshotInfo{ID: id, Created: created, Status: backup.NoManifest}
 		if man, err := m.Manifest(ctx, server, id); err == nil {

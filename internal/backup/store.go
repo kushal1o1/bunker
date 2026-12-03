@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 
 	"github.com/kushal1o1/bunker/internal/config"
@@ -34,6 +35,9 @@ type Store interface {
 	Open(ctx context.Context, server, snapshot, file string) (io.ReadCloser, error)
 	// List returns one server's snapshots, newest first.
 	List(ctx context.Context, server string) ([]SnapshotInfo, error)
+	// SnapshotIDs returns one server's snapshot IDs, newest first, without
+	// reading any manifest.
+	SnapshotIDs(ctx context.Context, server string) ([]string, error)
 	// Delete removes a whole snapshot, complete or partial.
 	Delete(ctx context.Context, server, snapshot string) error
 }
@@ -146,6 +150,10 @@ func (l *LocalStore) List(_ context.Context, server string) ([]SnapshotInfo, err
 	return ListSnapshots(l.Dir, server)
 }
 
+func (l *LocalStore) SnapshotIDs(_ context.Context, server string) ([]string, error) {
+	return snapshotIDs(l.Dir, server)
+}
+
 // Delete removes the snapshot and, if it was the last one, the server's
 // folder, so a failed first backup leaves nothing behind.
 func (l *LocalStore) Delete(_ context.Context, server, snapshot string) error {
@@ -232,3 +240,52 @@ func copyArtifact(ctx context.Context, src, dst Store, server, snapshot string, 
 
 // IsNotExist reports whether err means the artifact or snapshot is missing.
 func IsNotExist(err error) bool { return errors.Is(err, fs.ErrNotExist) }
+
+// NewestComplete finds the newest snapshot with a valid manifest in either
+// store. It lists only the snapshot names, then reads manifests newest first
+// (the local copy before S3) and stops at the first valid one, so the cost
+// stays the same however many snapshots a server has. ok is false when no
+// snapshot is complete.
+func (s *Stores) NewestComplete(ctx context.Context, server string) (info SnapshotInfo, ok bool, err error) {
+	type source struct {
+		store Store
+		has   map[string]bool
+	}
+	var sources []source
+	var ids []string
+	seen := map[string]bool{}
+	for _, st := range []Store{s.Local, s.Remote} {
+		if st == nil {
+			continue
+		}
+		list, err := st.SnapshotIDs(ctx, server)
+		if err != nil {
+			return SnapshotInfo{}, false, err
+		}
+		src := source{st, map[string]bool{}}
+		for _, id := range list {
+			src.has[id] = true
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+		sources = append(sources, src)
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(ids)))
+
+	for _, id := range ids {
+		for _, src := range sources {
+			if !src.has[id] {
+				continue
+			}
+			// No manifest (still running, abandoned) or a bad one: not a
+			// backup, as in List. Try the other copy, then older snapshots.
+			if man, err := src.store.Manifest(ctx, server, id); err == nil {
+				created, _ := time.Parse(snapshotLayout, id)
+				return SnapshotInfo{ID: id, Created: created, Status: Complete, Manifest: man}, true, nil
+			}
+		}
+	}
+	return SnapshotInfo{}, false, nil
+}

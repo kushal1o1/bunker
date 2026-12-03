@@ -59,27 +59,16 @@ func (s SnapshotInfo) Size() int64 {
 // the server folder is ignored. A server with no folder yet has no snapshots,
 // which is not an error.
 func ListSnapshots(storageDir, server string) ([]SnapshotInfo, error) {
-	dir := filepath.Join(storageDir, server)
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
+	ids, err := snapshotIDs(storageDir, server)
 	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", dir, err)
+		return nil, err
 	}
-
-	var out []SnapshotInfo
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		created, err := time.Parse(snapshotLayout, e.Name())
-		if err != nil {
-			continue
-		}
-
-		info := SnapshotInfo{ID: e.Name(), Created: created}
-		man, err := ReadManifest(ManifestPath(filepath.Join(dir, e.Name())))
+	dir := filepath.Join(storageDir, server)
+	out := make([]SnapshotInfo, 0, len(ids))
+	for _, id := range ids {
+		created, _ := time.Parse(snapshotLayout, id)
+		info := SnapshotInfo{ID: id, Created: created}
+		man, err := ReadManifest(ManifestPath(filepath.Join(dir, id)))
 		switch {
 		case err == nil:
 			info.Status, info.Manifest = Complete, man
@@ -90,9 +79,32 @@ func ListSnapshots(storageDir, server string) ([]SnapshotInfo, error) {
 		}
 		out = append(out, info)
 	}
-
-	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
 	return out, nil
+}
+
+// snapshotIDs lists the snapshot folders of one server, newest first.
+// Entries that are not snapshot IDs are ignored.
+func snapshotIDs(storageDir, server string) ([]string, error) {
+	dir := filepath.Join(storageDir, server)
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", dir, err)
+	}
+	var ids []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		if _, err := time.Parse(snapshotLayout, e.Name()); err != nil {
+			continue
+		}
+		ids = append(ids, e.Name())
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(ids)))
+	return ids, nil
 }
 
 // DeleteSnapshot removes one snapshot directory. The ID must be a real

@@ -133,27 +133,21 @@ func serverStatus(ctx context.Context, isAgent bool, maxAge time.Duration, store
 	if isAgent {
 		r.mode = "agent"
 	}
-	snaps, err := listMerged(ctx, stores, name)
+	newest, found, err := stores.NewestComplete(ctx, name)
 	if err != nil {
 		r.snap, r.lastRun = "-", "cannot list snapshots: "+clip(oneLine(err), 100)
 		r.problem = "cannot list snapshots"
 		return r
 	}
 	var problems []string
-	found := false
-	for _, s := range snaps {
-		if s.complete() {
-			age := now.Sub(s.created)
-			r.snap, r.age, r.size = s.id, humanAge(age), backup.HumanBytes(s.size())
-			if age > maxAge {
-				r.age += " !"
-				problems = append(problems, "no snapshot newer than "+model.FormatMaxAge(maxAge))
-			}
-			found = true
-			break
+	if found {
+		age := now.Sub(newest.Created)
+		r.snap, r.age, r.size = newest.ID, humanAge(age), backup.HumanBytes(newest.Size())
+		if age > maxAge {
+			r.age += " !"
+			problems = append(problems, "no snapshot newer than "+model.FormatMaxAge(maxAge))
 		}
-	}
-	if !found {
+	} else {
 		problems = append(problems, "no complete snapshot")
 	}
 	if isAgent {

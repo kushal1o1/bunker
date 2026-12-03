@@ -148,3 +148,22 @@ func TestListSnapshotsStatuses(t *testing.T) {
 		}
 	}
 }
+
+func TestNewestCompleteSkipsUnfinished(t *testing.T) {
+	local, remote := t.TempDir(), t.TempDir()
+	writeSnapshot(t, local, "web", "2026-10-16T09-00-00", 1)
+	writeSnapshot(t, remote, "web", "2026-10-17T09-00-00", 2)
+	// The newest run never finished: a folder with no manifest.
+	if err := os.MkdirAll(SnapshotDir(remote, "web", "2026-10-18T09-00-00"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stores := &Stores{Local: &LocalStore{Dir: local}, Remote: &LocalStore{Dir: remote}}
+
+	got, ok, err := stores.NewestComplete(t.Context(), "web")
+	if err != nil || !ok || got.ID != "2026-10-17T09-00-00" || got.Size() != 2 {
+		t.Fatalf("NewestComplete = %s (size %d), %v, %v; want 2026-10-17T09-00-00 from the remote copy", got.ID, got.Size(), ok, err)
+	}
+	if _, ok, err := stores.NewestComplete(t.Context(), "nobody"); ok || err != nil {
+		t.Errorf("server without snapshots: ok = %v, err = %v", ok, err)
+	}
+}
