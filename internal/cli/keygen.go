@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/kushal1o1/bunker/internal/agekey"
 	"github.com/kushal1o1/bunker/internal/backup"
 	"github.com/kushal1o1/bunker/internal/pathexp"
 	"github.com/spf13/cobra"
@@ -84,7 +85,7 @@ func forceGenerate(out io.Writer, path string) error {
 	if oldErr != nil {
 		fmt.Fprintln(out, "old public key: unknown (the old file could not be read)")
 	} else {
-		fmt.Fprintf(out, "old public key: %s (snapshots made with it need the old key to verify)\n", oldPub)
+		fmt.Fprintf(out, "old public key: %s (snapshots made with it need the old key to verify)\n", agekey.Short(oldPub))
 	}
 	return nil
 }

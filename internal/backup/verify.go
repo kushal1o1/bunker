@@ -12,6 +12,7 @@ import (
 
 	"filippo.io/age"
 	"github.com/klauspost/compress/zstd"
+	"github.com/kushal1o1/bunker/internal/agekey"
 	"github.com/kushal1o1/bunker/internal/config"
 	"github.com/kushal1o1/bunker/internal/pathexp"
 )
@@ -149,11 +150,11 @@ func (v *Verifier) Verify(ctx context.Context, server, snapshot string) (*Verify
 	}
 
 	if v.Logf != nil {
-		v.Logf("  manifest recipient  %s", res.Recipient)
+		v.Logf("  manifest recipient  %s", agekey.Describe(res.Recipient))
 		if res.NoKey {
-			v.Logf("  local identity      %s  (NO KEY: decrypt skipped)", res.KeyID)
+			v.Logf("  local identity      %s  (NO KEY: decrypt skipped)", agekey.Short(res.KeyID))
 		} else {
-			v.Logf("  local identity      %s", res.KeyID)
+			v.Logf("  local identity      %s", agekey.Short(res.KeyID))
 		}
 	}
 	return res, nil

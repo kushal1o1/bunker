@@ -52,3 +52,36 @@ func NewKey(id age.Identity) (Key, error) {
 	}
 	return Key{}, fmt.Errorf("unsupported key type %T", id)
 }
+
+// PostQuantum reports whether a public key string is post-quantum. Classic
+// X25519 keys (age1...) could be broken by a future quantum computer.
+func PostQuantum(recipient string) bool {
+	return strings.HasPrefix(recipient, "age1pq1")
+}
+
+// Short shortens a public key for messages: post-quantum keys are about
+// 1,960 characters. The start and end are enough to tell keys apart.
+func Short(recipient string) string {
+	if len(recipient) <= 40 {
+		return recipient
+	}
+	return recipient[:16] + "..." + recipient[len(recipient)-10:]
+}
+
+// Kind names the kind of key, for messages.
+func Kind(recipient string) string {
+	if PostQuantum(recipient) {
+		return "post-quantum"
+	}
+	return "classic, not post-quantum"
+}
+
+// Describe is Short plus the kind of key, for messages.
+func Describe(recipient string) string {
+	return Short(recipient) + " (" + Kind(recipient) + ")"
+}
+
+// ClassicWarning explains what to do about a classic key on the machine
+// that holds the private key.
+const ClassicWarning = "encrypting to a classic age key, which a future quantum computer could break: " +
+	"run 'bunker keygen --rotate' to switch to a post-quantum key"

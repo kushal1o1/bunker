@@ -9,6 +9,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/kushal1o1/bunker/internal/agekey"
 	"github.com/kushal1o1/bunker/internal/backup"
 	"github.com/kushal1o1/bunker/internal/config"
 	"github.com/spf13/cobra"
@@ -176,8 +177,12 @@ func runBackup(cmd *cobra.Command, args []string, runAll, dryRun bool) error {
 
 	// Check the key and open storage before any SSH: a bad key, a missing
 	// bucket or missing credentials should fail once, not once per server.
-	if _, err := backup.ResolveRecipient(cfg.Encryption); err != nil {
+	rcpt, err := backup.ResolveRecipient(cfg.Encryption)
+	if err != nil {
 		return err
+	}
+	if !agekey.PostQuantum(rcpt.String()) {
+		fmt.Fprintln(cmd.ErrOrStderr(), "warning: "+agekey.ClassicWarning)
 	}
 	stores, err := openStores(cmd.Context(), cfg, true)
 	if err != nil {
@@ -283,10 +288,14 @@ func printPlan(cfg *config.Config, targets []string) error {
 	if err != nil {
 		return err
 	}
+	pub := rcpt.String()
+	from := "from " + cfg.Encryption.Identity
 	if cfg.Encryption.Recipient != "" {
-		fmt.Println("Encrypt to: " + rcpt.String() + " (encryption.recipient)")
-	} else {
-		fmt.Println("Encrypt to: " + rcpt.String() + " (from " + cfg.Encryption.Identity + ")")
+		from = "encryption.recipient"
+	}
+	fmt.Println("Encrypt to: " + agekey.Short(pub) + " (" + agekey.Kind(pub) + ", " + from + ")")
+	if !agekey.PostQuantum(pub) {
+		fmt.Println("Warning: " + agekey.ClassicWarning)
 	}
 	return nil
 }
@@ -361,7 +370,7 @@ func runVerify(cmd *cobra.Command, args []string, remote bool) error {
 		fmt.Fprintf(w, "  %s\t%s\t%s\t%s\n", a.Entry.File, verifySize(a), verifySum(a), verifyDecrypt(a))
 	}
 	if res.NoKey {
-		fmt.Fprintf(w, "\n  NO KEY: manifest recipient %s != local identity %s\n", res.Recipient, res.KeyID)
+		fmt.Fprintf(w, "\n  NO KEY: manifest recipient %s != local identity %s\n", agekey.Short(res.Recipient), agekey.Short(res.KeyID))
 	}
 	n := countReadable(res)
 	verb := "OK"
