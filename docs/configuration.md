@@ -55,7 +55,7 @@ storage:
 
 encryption:
   identity: ~/.config/bunker/key.txt
-  # recipient: age1...             # optional: back up with the public key only
+  # recipient: age1pq1...          # optional: back up with the public key only
 
 retention:
   daily: 7
@@ -129,8 +129,8 @@ Where you set a location is where snapshots go. See [Storage](#storage-local-s3-
 
 | Field | Type | Default | Required | Notes |
 |---|---|---|---|---|
-| `encryption.identity` | path | `~/.config/bunker/key.txt` | no | private key from `bunker keygen`; verify decrypts with it. Without `recipient`, its public key also encrypts backups |
-| `encryption.recipient` | string | none | no | age public key (`age1...`). Backups are encrypted to it, so the private key is not needed on this machine. See [Public key only](#back-up-with-the-public-key-only) |
+| `encryption.identity` | path | `~/.config/bunker/key.txt` | no | private key from `bunker keygen`; verify decrypts with it. Without `recipient`, its public key also encrypts backups. Can hold several keys, newest first (see `keygen --rotate`) |
+| `encryption.recipient` | string | none | no | age public key: `age1pq1...` (post-quantum) or a classic `age1...` key. Backups are encrypted to it, so the private key is not needed on this machine. See [Public key only](#back-up-with-the-public-key-only) |
 
 ### retention
 
@@ -149,8 +149,8 @@ default". See [Retention](retention.md) for exactly how the policy decides.
 |---|---|---|---|---|
 | `status.max_age` | duration | `36h` | no | how old a server's newest snapshot may be before `bunker status` flags it |
 
-Write it as `36h`, `90m`, `8d` or `1d12h`. At the top it applies to every
-server; a server's own `max_age` wins:
+A duration in days, hours or minutes, for example `36h`, `8d` or `1d12h`.
+At the top it applies to every server; a server's own `max_age` wins:
 
 ```yaml
 status:
@@ -379,18 +379,42 @@ code `1` so cron notices, and `bunker storage sync` uploads it later.
 The private key can read every backup. To keep it off the machine that runs
 backups:
 
-1. Run `bunker keygen` on your laptop. It prints the public key (`age1...`).
+1. Run `bunker keygen` on your laptop. It prints the public key (`age1pq1...`).
    `bunker keygen --public` prints it again later.
 2. On the backup machine, set only that:
    ```yaml
    encryption:
-     recipient: age1...
+     recipient: age1pq1...
    ```
 3. Run `backup verify` on the laptop, where the private key is. With S3 this
    is `backup verify <server> <snapshot> --remote`.
 
-If the identity file also exists on the backup machine, it must match
-`recipient`, or `backup run` stops before connecting.
+If the identity file also exists on the backup machine, it must contain a key
+matching `recipient`, or `backup run` stops before connecting.
+
+## Post-quantum keys
+
+Since v0.6.0, `bunker keygen` creates post-quantum keys (`age1pq1...`).
+Classic keys (`age1...`, without `pq`) still work, but a future quantum
+computer could break them, and backups are kept for a long time. bunker warns
+when it encrypts to one:
+
+```
+Encrypt to: age1ql3z7hjy54pw...n9aqmcac8p (classic, not post-quantum, from ~/.config/bunker/key.txt)
+Warning: encrypting to a classic age key, which a future quantum computer could break: run 'bunker keygen --rotate' to switch to a post-quantum key
+```
+
+To switch:
+
+1. On the machine with the private key: `bunker keygen --rotate`. It adds a
+   new key and keeps the old one, so older snapshots still verify.
+2. Copy the new public key (`bunker keygen --public`) into
+   `encryption.recipient` of every `agent.yaml`, and of `bunker.yaml` if it
+   is set there.
+3. Run `bunker agent check` on each agent: the `WARN key` line is gone.
+
+Old snapshots stay encrypted to the old key and are removed by retention as
+usual. Keep the old key in the file until then.
 
 ## Validation rules
 
@@ -408,7 +432,7 @@ bunker refuses to start when:
   `36h` or `8d`
 - `storage.s3` has no `endpoint` or `bucket`, or the endpoint has no
   `https://` / `http://` or contains a path
-- `encryption.recipient` is not an age public key (`age1...`)
+- `encryption.recipient` is not an age public key (`age1pq1...` or `age1...`)
 - a server with `agent: true` also has `host`, `ssh` or `backup`, or
   `storage.s3` is not set
 - the file contains a key bunker does not know

@@ -72,7 +72,7 @@ bunker 0.2.0-dev
 
 ## keygen
 
-Create the age keypair that encrypts every backup.
+Create the post-quantum age keypair that encrypts every backup.
 
 ```bash
 # first-time setup
@@ -81,43 +81,53 @@ bunker keygen
 # print the public key, for encryption.recipient
 bunker keygen --public
 
-# rotate the key (old snapshots can no longer be decrypted)
+# switch to a new key, keeping the old one for older snapshots
+bunker keygen --rotate
+
+# throw the old key away (old snapshots can no longer be decrypted)
 bunker keygen --force
 ```
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--force` | `false` | replace an existing identity |
-| `--public` | `false` | print only the public key of the existing identity |
+| `--rotate` | `false` | add a new post-quantum key at the top of the file, keeping the older keys |
+| `--public` | `false` | print only the public key of the newest key |
+| `--force` | `false` | replace the whole file, old keys included |
 
 ```
 generated age identity at /home/you/.config/bunker/key.txt
-public key: age152wesvp3vuxl3vef6hvedu897zx8pqua4ztm8mn373r75lpzdutq90h5v9
+public key: age1pq1kq7v3xs4jmz8...(about 1,960 characters)
 ```
 
-`--public` prints just the key, so you can copy it into `encryption.recipient`:
+`--public` prints just the key, so you can copy it into `encryption.recipient`.
+
+With `--rotate`:
 
 ```
-$ bunker keygen --public
-age152wesvp3vuxl3vef6hvedu897zx8pqua4ztm8mn373r75lpzdutq90h5v9
-```
+added a new post-quantum key at the top of /home/you/.config/bunker/key.txt
+kept 1 older key(s), so older snapshots still verify
+public key: age1pq15x3uneqv2wpl...
 
-With `--force` the new and the old public key are both printed:
-
-```
-replaced age identity at /home/you/.config/bunker/key.txt
-public key: age13t6lq...
-old public key: age152wes... (snapshots made with it need the old key to verify)
+New backups from this machine use the new key. Agents keep using the old one
+until you put this public key in encryption.recipient of each agent.yaml,
+and in bunker.yaml if encryption.recipient is set there.
 ```
 
 Notes:
 
+- New keys are post-quantum (`age1pq1...`), the type age recommends since
+  v1.4.0. Their public key is about 1,960 characters, which is normal. Other
+  commands print it shortened, like `age1pq1kq7v3xs4j...0wqmhd9l5c`.
+- The key file can hold several keys, newest first. New backups use the
+  newest one, and `backup verify` picks the key each snapshot was made with.
+  See [Post-quantum keys](configuration.md#post-quantum-keys) to switch from a
+  classic key.
 - The identity is written to `encryption.identity` from `bunker.yaml` with
   mode `0600`, inside a `0700` directory.
 - Without `--force`, an existing identity is never overwritten. `--force`
   also replaces a key file that cannot be read.
 - **`--force` makes every existing snapshot undecryptable.** The private key is
-  not stored anywhere else.
+  not stored anywhere else. Use `--rotate` to change keys.
 - `keygen` reads the config first, so it needs a valid `bunker.yaml`.
 
 ---
@@ -181,7 +191,7 @@ Backup plan (1 server):
     - files/var/www/my-project/uploads         tar | zstd | age
 
 Storage: /home/you/backups
-Encrypt to: age1r7jyfzpdx5x2e70xy8uawy5yx0fk64dfdgxnafkjfsc6eufk64mquw26d2 (from /home/you/.config/bunker/key.txt)
+Encrypt to: age1pq1kq7v3xs4j...0wqmhd9l5c (post-quantum, from /home/you/.config/bunker/key.txt)
 ```
 
 Real run in a terminal: a live table, one row per server, redrawn in place
@@ -315,8 +325,8 @@ bunker backup verify my-vps 2026-10-17T09-12-03 --remote
 
 ```
 Verifying my-vps/2026-10-17T09-12-03
-  manifest recipient  age1r7jyfzpdx5x2e70xy8uawy5yx0fk64dfdgxnafkjfsc6eufk64mquw26d2
-  local identity      age1r7jyfzpdx5x2e70xy8uawy5yx0fk64dfdgxnafkjfsc6eufk64mquw26d2
+  manifest recipient  age1pq1kq7v3xs4j...0wqmhd9l5c (post-quantum)
+  local identity      age1pq1kq7v3xs4j...0wqmhd9l5c
   ARTIFACT                                      SIZE    SHA256  DECRYPT
   postgres/mydb.dump.zst.age                    41.0 MB  ok      ok
   files/var-www-my-project-uploads.tar.zst.age  12.0 MB  ok      ok
@@ -520,7 +530,7 @@ No flags.
 ```
 Checking /etc/bunker/agent.yaml (agent web-01)
 
-  OK    config    valid; encrypts to age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p
+  OK    config    valid; encrypts to age1pq1kq7v3xs4j...0wqmhd9l5c (post-quantum)
   OK    user      bunker (uid 997)
   OK    pg_dump   pg_dump (PostgreSQL) 18.1
   OK    postgres  shop-postgres/app
