@@ -12,6 +12,7 @@ import (
 
 	"filippo.io/age"
 	"github.com/klauspost/compress/zstd"
+	"github.com/kushal1o1/bunker/internal/agekey"
 	"github.com/kushal1o1/bunker/internal/config"
 	"github.com/kushal1o1/bunker/internal/pathexp"
 )
@@ -37,7 +38,7 @@ type VerifyResult struct {
 	Dir       string // local snapshot folder, "" for S3
 	Where     string // the store: a path or s3://bucket/prefix
 	Recipient string // recipient recorded in the manifest
-	KeyID     string // recipient of the local identity
+	KeyID     string // the local key used: the one matching Recipient, else the newest
 	NoKey     bool
 	Artifacts []ArtifactStatus
 }
@@ -109,24 +110,29 @@ func (v *Verifier) Verify(ctx context.Context, server, snapshot string) (*Verify
 		return nil, err
 	}
 
-	id, err := LoadIdentity(pathexp.Expand(v.Cfg.Encryption.Identity))
+	keys, err := LoadKeys(pathexp.Expand(v.Cfg.Encryption.Identity))
 	if err != nil {
 		return nil, err
 	}
+	// The key this snapshot was encrypted to, from every key in the file:
+	// after `keygen --rotate` older snapshots use an older key.
+	key, found := KeyFor(keys, man.Recipient)
+	if !found {
+		key = keys[0]
+	}
 
-	keyID := id.Recipient().String()
 	res := &VerifyResult{
 		Server:    server,
 		Snapshot:  snapshot,
 		Where:     store.Where(),
 		Recipient: man.Recipient,
-		KeyID:     keyID,
-		NoKey:     man.Recipient != keyID,
+		KeyID:     key.Recipient.String(),
+		NoKey:     !found,
 	}
 	if l, ok := store.(*LocalStore); ok {
 		res.Dir = SnapshotDir(l.Dir, server, snapshot)
 	}
-	decryptWith := id
+	decryptWith := key.Identity
 	if res.NoKey {
 		decryptWith = nil
 	}
@@ -149,11 +155,11 @@ func (v *Verifier) Verify(ctx context.Context, server, snapshot string) (*Verify
 	}
 
 	if v.Logf != nil {
-		v.Logf("  manifest recipient  %s", res.Recipient)
+		v.Logf("  manifest recipient  %s", agekey.Describe(res.Recipient))
 		if res.NoKey {
-			v.Logf("  local identity      %s  (NO KEY: decrypt skipped)", res.KeyID)
+			v.Logf("  local identity      %s  (NO KEY: decrypt skipped)", agekey.Short(res.KeyID))
 		} else {
-			v.Logf("  local identity      %s", res.KeyID)
+			v.Logf("  local identity      %s", agekey.Short(res.KeyID))
 		}
 	}
 	return res, nil
@@ -176,7 +182,7 @@ func artifactPath(store Store, server, snapshot, file string) string {
 // Decryption proves the artifact is readable: age, then zstd to io.Discard.
 // Both formats put headers and trailers around the payload, so a partial copy
 // fails here even if its first bytes look fine.
-func checkArtifact(r io.Reader, entry ArtifactEntry, id *age.X25519Identity) (sizeOK, sumOK, decryptOK bool, err error) {
+func checkArtifact(r io.Reader, entry ArtifactEntry, id age.Identity) (sizeOK, sumOK, decryptOK bool, err error) {
 	h := sha256.New()
 	counted := &countWriter{}
 	tee := io.TeeReader(r, io.MultiWriter(h, counted))
@@ -197,7 +203,7 @@ func checkArtifact(r io.Reader, entry ArtifactEntry, id *age.X25519Identity) (si
 	return sizeOK, sumOK, decErr == nil, decErr
 }
 
-func decrypt(r io.Reader, id *age.X25519Identity) error {
+func decrypt(r io.Reader, id age.Identity) error {
 	ar, err := age.Decrypt(r, id)
 	if err != nil {
 		return fmt.Errorf("age decrypt: %w", err)

@@ -178,7 +178,7 @@ Ready-made files: [`examples/agent/host/`](https://github.com/kushal1o1/bunker/t
             prefix: prod/
 
         encryption:
-          recipient: age1...              # from: bunker keygen --public (on the machine with the private key)
+          recipient: age1pq1...            # from: bunker keygen --public (on the machine with the private key)
         ```
 
     ??? example "agent.env"
@@ -379,7 +379,7 @@ One agent container per server covers every project on it. Ready-made files:
             prefix: prod/
 
         encryption:
-          recipient: age1...           # from: bunker keygen --public (on the machine with the private key)
+          recipient: age1pq1...         # from: bunker keygen --public (on the machine with the private key)
         ```
 
     ??? example "pgpass"

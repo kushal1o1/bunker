@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"filippo.io/age"
+	"github.com/kushal1o1/bunker/internal/agekey"
 	"github.com/kushal1o1/bunker/internal/model"
 	"github.com/kushal1o1/bunker/internal/pathexp"
 	"gopkg.in/yaml.v3"
@@ -156,7 +156,7 @@ func (c *Config) Validate() error {
 		}
 	}
 	if r := c.Encryption.Recipient; r != "" {
-		if _, err := age.ParseX25519Recipient(r); err != nil {
+		if _, err := agekey.ParseRecipient(r); err != nil {
 			return fmt.Errorf("encryption.recipient %q is not an age public key (age1...): %w", r, err)
 		}
 	}

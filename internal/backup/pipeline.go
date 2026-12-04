@@ -10,6 +10,7 @@ import (
 
 	"filippo.io/age"
 	"github.com/klauspost/compress/zstd"
+	"github.com/kushal1o1/bunker/internal/agekey"
 	"github.com/kushal1o1/bunker/internal/config"
 	"github.com/kushal1o1/bunker/internal/execx"
 	"github.com/kushal1o1/bunker/internal/pathexp"
@@ -134,7 +135,7 @@ func (r *Runner) Run(ctx context.Context, serverName string) (*Result, error) {
 // so the snapshot only counts once it is whole. On any failure, including
 // ctx being cancelled, the partial snapshot is deleted (best effort) and the
 // error returned. emit may be nil. Pull mode and the agent both use it.
-func TakeSnapshot(ctx context.Context, ex execx.Executor, store Store, server string, arts []Artifact, recipient *age.X25519Recipient, emit func(Event)) (*Manifest, error) {
+func TakeSnapshot(ctx context.Context, ex execx.Executor, store Store, server string, arts []Artifact, recipient agekey.Recipient, emit func(Event)) (*Manifest, error) {
 	if emit == nil {
 		emit = func(Event) {}
 	}
@@ -176,7 +177,7 @@ func TakeSnapshot(ctx context.Context, ex execx.Executor, store Store, server st
 
 // pull streams one artifact off the server: zstd-compress, age-encrypt, and
 // write to the store, hashing the stored bytes on the way through.
-func pull(ctx context.Context, ex execx.Executor, art Artifact, store Store, server, snapshot string, recipient *age.X25519Recipient) (ArtifactEntry, error) {
+func pull(ctx context.Context, ex execx.Executor, art Artifact, store Store, server, snapshot string, recipient agekey.Recipient) (ArtifactEntry, error) {
 	// Everything that can fail locally is set up *before* the command starts.
 	// Once Exec returns, the command is already writing into its stdout pipe;
 	// if we then failed on a local error we would have to tear the process

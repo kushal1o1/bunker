@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kushal1o1/bunker/internal/agekey"
 	"github.com/kushal1o1/bunker/internal/backup"
 	"github.com/kushal1o1/bunker/internal/execx"
 )
@@ -64,7 +65,12 @@ func (c *Checker) Run(ctx context.Context) []CheckResult {
 		out = append(out, CheckResult{Level: l, Name: name, Detail: fmt.Sprintf(format, args...)})
 	}
 
-	add(OK, "config", "valid; encrypts to %s", c.Cfg.Encryption.Recipient)
+	pub := c.Cfg.Encryption.Recipient
+	add(OK, "config", "valid; encrypts to %s", agekey.Describe(pub))
+	if !agekey.PostQuantum(pub) {
+		add(Warn, "key", "classic age key, which a future quantum computer could break: "+
+			"put a post-quantum public key in encryption.recipient (bunker keygen --public on the machine with the private key)")
+	}
 	out = append(out, checkUser())
 
 	if len(c.Cfg.Backup.Postgres) > 0 {

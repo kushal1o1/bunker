@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kushal1o1/bunker/internal/agekey"
 	"github.com/kushal1o1/bunker/internal/backup"
 )
 
@@ -72,7 +73,7 @@ func TestKeygenForceReplacesAndShowsBothKeys(t *testing.T) {
 	if newPub == oldPub {
 		t.Fatal("--force kept the same key")
 	}
-	for _, want := range []string{"replaced age identity", "public key: " + newPub, "old public key: " + oldPub} {
+	for _, want := range []string{"replaced age identity", "public key: " + newPub, "old public key: " + agekey.Short(oldPub)} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output missing %q:\n%s", want, out)
 		}
