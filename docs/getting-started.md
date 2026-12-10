@@ -164,6 +164,12 @@ means the snapshot is fully readable.
 
 ## 7. Restore a snapshot
 
+!!! note "Pre-release"
+    `backup restore` is in `v0.7.0-dev`, a pre-release for testing. On
+    v0.6.0, restore by hand: decrypt each file with `age -d -i <key>` (age
+    v1.4.0 or newer for post-quantum keys), decompress with `zstd -d`, then
+    use `pg_restore` or `tar`.
+
 ```bash
 bunker backup restore my-vps latest --to ./restore
 ```

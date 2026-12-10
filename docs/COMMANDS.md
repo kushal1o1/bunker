@@ -361,6 +361,11 @@ Notes:
 
 ## backup restore
 
+!!! note "Pre-release"
+    `backup restore` is new in `v0.7.0-dev`, a pre-release for testing. It
+    is not in v0.6.0. Feedback is welcome in the
+    [issue](https://github.com/kushal1o1/bunker/issues/24).
+
 Get the data back from a snapshot as plain files.
 
 ```bash
