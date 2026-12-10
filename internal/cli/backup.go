@@ -20,7 +20,7 @@ func newBackupCmd() *cobra.Command {
 		Use:   "backup",
 		Short: "manage backups",
 	}
-	cmd.AddCommand(newBackupRunCmd(), newBackupListCmd(), newBackupVerifyCmd())
+	cmd.AddCommand(newBackupRunCmd(), newBackupListCmd(), newBackupVerifyCmd(), newBackupRestoreCmd())
 	return cmd
 }
 
@@ -340,13 +340,9 @@ func runVerify(cmd *cobra.Command, args []string, remote bool) error {
 		return err
 	}
 	server, snapshot := args[0], args[1]
-	store := stores.Primary()
-	// An agent's snapshots only ever exist in S3.
-	if remote || cfg.Servers[server].Agent {
-		if stores.Remote == nil {
-			return errors.New("--remote needs storage.s3 in bunker.yaml")
-		}
-		store = stores.Remote
+	store, err := snapshotStore(cfg, stores, server, remote)
+	if err != nil {
+		return err
 	}
 	verifier := &backup.Verifier{
 		Cfg:   cfg,
@@ -401,6 +397,18 @@ func runVerify(cmd *cobra.Command, args []string, remote bool) error {
 		}
 	}
 	return fmt.Errorf("verify failed: %d/%d artifact(s) readable", n, len(res.Artifacts))
+}
+
+// snapshotStore picks where a stored snapshot is read from: the primary
+// store, or S3 with --remote. An agent's snapshots only ever exist in S3.
+func snapshotStore(cfg *config.Config, stores *backup.Stores, server string, remote bool) (backup.Store, error) {
+	if remote || cfg.Servers[server].Agent {
+		if stores.Remote == nil {
+			return nil, errors.New("--remote needs storage.s3 in bunker.yaml")
+		}
+		return stores.Remote, nil
+	}
+	return stores.Primary(), nil
 }
 
 // verifySize renders the SIZE column: the recorded size, MISSING when the

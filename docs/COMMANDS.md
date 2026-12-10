@@ -42,6 +42,7 @@ hints off with `--no-hints` or by setting `BUNKER_NO_HINTS=1`.
 | [`bunker backup run [server...]`](#backup-run) | run a backup |
 | [`bunker backup list [server...]`](#backup-list) | list stored snapshots |
 | [`bunker backup verify <server> <snapshot>`](#backup-verify) | verify a snapshot's checksums, archive integrity and decryption |
+| [`bunker backup restore <server> <snapshot\|latest> --to <dir>`](#backup-restore) | decrypt a snapshot into a local folder, checked like verify |
 | [`bunker retention apply [server...]`](#retention-apply) | preview, or with `--yes` delete, snapshots the retention policy drops |
 | [`bunker storage sync [server...]`](#storage-sync) | upload local snapshots that are missing from S3 |
 | [`bunker status [server...]`](#status) | each server's latest snapshot and its agent's last run |
@@ -355,6 +356,68 @@ Notes:
 - Every artifact is read once: size, SHA-256 and decryption are checked in the
   same pass.
 - Never connects over SSH and never writes anything.
+
+---
+
+## backup restore
+
+!!! note "Pre-release"
+    `backup restore` is new in `v0.7.0-dev`, a pre-release for testing. It
+    is not in v0.6.0. Feedback is welcome in the
+    [issue](https://github.com/kushal1o1/bunker/issues/24).
+
+Get the data back from a snapshot as plain files.
+
+```bash
+# everything from the newest snapshot
+bunker backup restore my-vps latest --to ./restore
+
+# one database from a given snapshot
+bunker backup list my-vps
+bunker backup restore my-vps 2026-10-17T09-12-03 --to ./restore --only postgres/mydb
+
+# the S3 copy instead of the local one
+bunker backup restore my-vps latest --to ./restore --remote
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--to` | (required) | folder to restore into; must not exist or be empty |
+| `--only` | all | restore only this artifact ID, for example `postgres/mydb`; repeatable |
+| `--remote` | `false` | restore the copy in S3 when storage has both `dir` and `s3` |
+
+```
+Restoring my-vps/2026-10-17T09-12-03 from /var/backups/bunker into ./restore
+  OK  postgres/mydb                     41.0 MB  restore/postgres/mydb.dump
+  OK  files/var/www/my-project/uploads  12.0 MB  restore/files/var-www-my-project-uploads.tar
+
+Restored 2 of 2 artifact(s). The files are not encrypted: delete them when done.
+
+To put them back, copy them to the server and run there with admin rights:
+  pg_restore -d <database> mydb.dump
+  sudo tar -xpf var-www-my-project-uploads.tar -C /var/www/my-project
+```
+
+| File | What it is |
+|---|---|
+| `postgres/<db>.dump` | `pg_dump` custom format, for `pg_restore` |
+| `files/<path>.tar` | the tar made on the server, not extracted, so owners and permissions survive `tar -xpf` |
+
+Notes:
+
+- **bunker never writes to servers.** Restore gives back files; putting them
+  back needs admin rights on the server and is done by a person.
+- Each artifact is checked like in `verify` (size, SHA-256, decryption) and
+  only kept when every check passes. A failed artifact leaves no file and the
+  exit code is `1`.
+- The files are not encrypted. The folder is `0700` and the files `0600`;
+  delete them when done.
+- `latest` is the newest complete snapshot in the store being read.
+- `pg_restore -d <database>` leaves the target to you: restoring over a live
+  database should be a deliberate choice.
+- The SIZE column is the stored, encrypted size, as in `verify` and `list`.
+  The restored files are larger.
+- Never connects over SSH.
 
 ---
 

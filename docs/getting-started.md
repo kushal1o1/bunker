@@ -162,23 +162,27 @@ bunker backup verify my-vps 2026-10-08T13-32-59
 This re-checks every artifact size, SHA-256, and decryption. Exit code `0`
 means the snapshot is fully readable.
 
-## 7. Restoring
+## 7. Restore a snapshot
 
-There is no `restore` command yet(In this version ); recover by hand from the files in the
-snapshot directory:
+!!! note "Pre-release"
+    `backup restore` is in `v0.7.0-dev`, a pre-release for testing. On
+    v0.6.0, restore by hand: decrypt each file with `age -d -i <key>` (age
+    v1.4.0 or newer for post-quantum keys), decompress with `zstd -d`, then
+    use `pg_restore` or `tar`.
 
 ```bash
-cd ~/backups/my-vps/<timestamp>
-
-# Postgres dump: decrypt + decompress, then restore the database
-age -d -i ~/.config/bunker/key.txt \
-  < postgres/mydb.dump.zst.age \
-  | zstd -d > mydb.dump
-createdb newdb
-pg_restore -d newdb mydb.dump
-
-# File archive: pipe straight into tar
-age -d -i ~/.config/bunker/key.txt \
-  < files/var-www-uploads.tar.zst.age \
-  | zstd -d | tar -C /tmp/restore -xf -
+bunker backup restore my-vps latest --to ./restore
 ```
+
+This decrypts the snapshot into `./restore`, checking every file like
+`verify`, and prints the commands to put the data back on the server:
+
+```
+restore/postgres/mydb.dump                    for pg_restore
+restore/files/var-www-uploads.tar             for tar -xpf
+```
+
+bunker never writes to your servers: copying the files back and running
+`pg_restore` or `tar` needs admin rights and is up to you. The restored files
+are not encrypted, so delete them when done. See
+[backup restore](COMMANDS.md#backup-restore) for `--only` and `--remote`.

@@ -86,40 +86,11 @@ type Verifier struct {
 //
 // TODO: a full restore into a throwaway database later .
 func (v *Verifier) Verify(ctx context.Context, server, snapshot string) (*VerifyResult, error) {
-	if _, ok := v.Cfg.Servers[server]; !ok {
-		return nil, fmt.Errorf("unknown server %q (try: bunker server list)", server)
-	}
-	if err := checkNames(server, snapshot); err != nil {
-		return nil, fmt.Errorf("no such snapshot: %s/%s", server, snapshot)
-	}
-
-	store := v.Store
-	if store == nil {
-		stores, err := OpenStores(v.Cfg)
-		if err != nil {
-			return nil, err
-		}
-		store = stores.Primary()
-	}
-
-	man, err := store.Manifest(ctx, server, snapshot)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("no such snapshot: %s/%s in %s (%w)", server, snapshot, store.Where(), err)
-		}
-		return nil, err
-	}
-
-	keys, err := LoadKeys(pathexp.Expand(v.Cfg.Encryption.Identity))
+	snap, err := openSnapshot(ctx, v.Cfg, v.Store, server, snapshot)
 	if err != nil {
 		return nil, err
 	}
-	// The key this snapshot was encrypted to, from every key in the file:
-	// after `keygen --rotate` older snapshots use an older key.
-	key, found := KeyFor(keys, man.Recipient)
-	if !found {
-		key = keys[0]
-	}
+	store, man, key, found := snap.store, snap.man, snap.key, snap.found
 
 	res := &VerifyResult{
 		Server:    server,
@@ -149,7 +120,7 @@ func (v *Verifier) Verify(ctx context.Context, server, snapshot string) (*Verify
 			res.Artifacts = append(res.Artifacts, st)
 			continue
 		}
-		st.SizeOK, st.SumOK, st.DecryptOK, st.Err = checkArtifact(r, entry, decryptWith)
+		st.SizeOK, st.SumOK, st.DecryptOK, st.Err = checkArtifact(r, entry, decryptWith, io.Discard)
 		r.Close()
 		res.Artifacts = append(res.Artifacts, st)
 	}
@@ -163,6 +134,57 @@ func (v *Verifier) Verify(ctx context.Context, server, snapshot string) (*Verify
 		}
 	}
 	return res, nil
+}
+
+// openedSnapshot is a stored snapshot ready to read: its store, its manifest
+// and the local key for the manifest's recipient.
+type openedSnapshot struct {
+	store Store
+	man   *Manifest
+	key   agekey.Key
+	// found is false when no local key matches the recipient; key is then
+	// the newest key in the file.
+	found bool
+}
+
+// openSnapshot finds a snapshot's manifest and the key it was encrypted to.
+// store nil means the primary store. Verify and restore both start here, so
+// they always agree on which snapshot and which key.
+func openSnapshot(ctx context.Context, cfg *config.Config, store Store, server, snapshot string) (*openedSnapshot, error) {
+	if _, ok := cfg.Servers[server]; !ok {
+		return nil, fmt.Errorf("unknown server %q (try: bunker server list)", server)
+	}
+	if err := checkNames(server, snapshot); err != nil {
+		return nil, fmt.Errorf("no such snapshot: %s/%s", server, snapshot)
+	}
+
+	if store == nil {
+		stores, err := OpenStores(cfg)
+		if err != nil {
+			return nil, err
+		}
+		store = stores.Primary()
+	}
+
+	man, err := store.Manifest(ctx, server, snapshot)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("no such snapshot: %s/%s in %s (%w)", server, snapshot, store.Where(), err)
+		}
+		return nil, err
+	}
+
+	keys, err := LoadKeys(pathexp.Expand(cfg.Encryption.Identity))
+	if err != nil {
+		return nil, err
+	}
+	// The key this snapshot was encrypted to, from every key in the file:
+	// after `keygen --rotate` older snapshots use an older key.
+	key, found := KeyFor(keys, man.Recipient)
+	if !found {
+		key = keys[0]
+	}
+	return &openedSnapshot{store: store, man: man, key: key, found: found}, nil
 }
 
 // artifactPath names an artifact for humans: a file path or an s3:// URL.
@@ -179,17 +201,18 @@ func artifactPath(store Store, server, snapshot, file string) string {
 // when decryption stops early on corrupt data.
 //
 // id is nil when no key matches; then only size and SHA-256 are checked.
-// Decryption proves the artifact is readable: age, then zstd to io.Discard.
-// Both formats put headers and trailers around the payload, so a partial copy
+// Decryption proves the artifact is readable: age, then zstd into dst.
+// Verify passes io.Discard; restore passes the file being written. Both
+// formats put headers and trailers around the payload, so a partial copy
 // fails here even if its first bytes look fine.
-func checkArtifact(r io.Reader, entry ArtifactEntry, id age.Identity) (sizeOK, sumOK, decryptOK bool, err error) {
+func checkArtifact(r io.Reader, entry ArtifactEntry, id age.Identity, dst io.Writer) (sizeOK, sumOK, decryptOK bool, err error) {
 	h := sha256.New()
 	counted := &countWriter{}
 	tee := io.TeeReader(r, io.MultiWriter(h, counted))
 
 	var decErr error
 	if id != nil {
-		decErr = decrypt(tee, id)
+		decErr = decrypt(tee, id, dst)
 	}
 	if _, err := io.Copy(io.Discard, tee); err != nil {
 		return false, false, false, fmt.Errorf("read %s: %w", entry.File, err)
@@ -203,7 +226,8 @@ func checkArtifact(r io.Reader, entry ArtifactEntry, id age.Identity) (sizeOK, s
 	return sizeOK, sumOK, decErr == nil, decErr
 }
 
-func decrypt(r io.Reader, id age.Identity) error {
+// decrypt writes the plain data of one artifact to dst.
+func decrypt(r io.Reader, id age.Identity, dst io.Writer) error {
 	ar, err := age.Decrypt(r, id)
 	if err != nil {
 		return fmt.Errorf("age decrypt: %w", err)
@@ -213,7 +237,7 @@ func decrypt(r io.Reader, id age.Identity) error {
 		return fmt.Errorf("zstd init: %w", err)
 	}
 	defer zr.Close()
-	if _, err := io.Copy(io.Discard, zr); err != nil {
+	if _, err := io.Copy(dst, zr); err != nil {
 		return fmt.Errorf("decompress: %w", err)
 	}
 	return nil

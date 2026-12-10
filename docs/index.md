@@ -57,9 +57,10 @@ bunker keygen                       # create the encryption key once
 # edit bunker.yaml: one server, a database or a path
 bunker backup run my-vps            # take a snapshot
 bunker backup verify my-vps 2026-10-17T09-12-03   # prove it is readable
+bunker backup restore my-vps latest --to ./restore  # get the data back (v0.7.0-dev)
 ```
 
-Today: PostgreSQL and files, to local disk, S3 or both. Next: Docker, restore, more databases.
+Today: PostgreSQL and files, to local disk, S3 or both. Next: more databases.
 
 ## Docs
 

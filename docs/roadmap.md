@@ -6,7 +6,8 @@
 - Storage: local disk, S3-compatible (AWS S3, Cloudflare R2, Backblaze B2,
   MinIO), or both, plus `storage sync`
 - zstd + age encryption, SHA-256 manifest per snapshot
-- `backup run`, `backup list`, `backup verify`, `retention apply`
+- `backup run`, `backup list`, `backup verify`, `backup restore`,
+  `retention apply`
 - Many servers in parallel, progress table, summary
 - Connect timeout, keepalive, clean `Ctrl-C`
 - Back up with the public key only (`encryption.recipient`)
@@ -16,9 +17,8 @@
 
 ## Next
 
-1. `backup restore` to a local folder
-2. `server check`, `--json`, failure notifications
-3. Resumable uploads: skip artifacts already in S3
+1. `server check`, `--json`, failure notifications
+2. Resumable uploads: skip artifacts already in S3
 
 ## More databases
 
