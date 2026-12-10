@@ -86,40 +86,11 @@ type Verifier struct {
 //
 // TODO: a full restore into a throwaway database later .
 func (v *Verifier) Verify(ctx context.Context, server, snapshot string) (*VerifyResult, error) {
-	if _, ok := v.Cfg.Servers[server]; !ok {
-		return nil, fmt.Errorf("unknown server %q (try: bunker server list)", server)
-	}
-	if err := checkNames(server, snapshot); err != nil {
-		return nil, fmt.Errorf("no such snapshot: %s/%s", server, snapshot)
-	}
-
-	store := v.Store
-	if store == nil {
-		stores, err := OpenStores(v.Cfg)
-		if err != nil {
-			return nil, err
-		}
-		store = stores.Primary()
-	}
-
-	man, err := store.Manifest(ctx, server, snapshot)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("no such snapshot: %s/%s in %s (%w)", server, snapshot, store.Where(), err)
-		}
-		return nil, err
-	}
-
-	keys, err := LoadKeys(pathexp.Expand(v.Cfg.Encryption.Identity))
+	snap, err := openSnapshot(ctx, v.Cfg, v.Store, server, snapshot)
 	if err != nil {
 		return nil, err
 	}
-	// The key this snapshot was encrypted to, from every key in the file:
-	// after `keygen --rotate` older snapshots use an older key.
-	key, found := KeyFor(keys, man.Recipient)
-	if !found {
-		key = keys[0]
-	}
+	store, man, key, found := snap.store, snap.man, snap.key, snap.found
 
 	res := &VerifyResult{
 		Server:    server,
@@ -163,6 +134,57 @@ func (v *Verifier) Verify(ctx context.Context, server, snapshot string) (*Verify
 		}
 	}
 	return res, nil
+}
+
+// openedSnapshot is a stored snapshot ready to read: its store, its manifest
+// and the local key for the manifest's recipient.
+type openedSnapshot struct {
+	store Store
+	man   *Manifest
+	key   agekey.Key
+	// found is false when no local key matches the recipient; key is then
+	// the newest key in the file.
+	found bool
+}
+
+// openSnapshot finds a snapshot's manifest and the key it was encrypted to.
+// store nil means the primary store. Verify and restore both start here, so
+// they always agree on which snapshot and which key.
+func openSnapshot(ctx context.Context, cfg *config.Config, store Store, server, snapshot string) (*openedSnapshot, error) {
+	if _, ok := cfg.Servers[server]; !ok {
+		return nil, fmt.Errorf("unknown server %q (try: bunker server list)", server)
+	}
+	if err := checkNames(server, snapshot); err != nil {
+		return nil, fmt.Errorf("no such snapshot: %s/%s", server, snapshot)
+	}
+
+	if store == nil {
+		stores, err := OpenStores(cfg)
+		if err != nil {
+			return nil, err
+		}
+		store = stores.Primary()
+	}
+
+	man, err := store.Manifest(ctx, server, snapshot)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("no such snapshot: %s/%s in %s (%w)", server, snapshot, store.Where(), err)
+		}
+		return nil, err
+	}
+
+	keys, err := LoadKeys(pathexp.Expand(cfg.Encryption.Identity))
+	if err != nil {
+		return nil, err
+	}
+	// The key this snapshot was encrypted to, from every key in the file:
+	// after `keygen --rotate` older snapshots use an older key.
+	key, found := KeyFor(keys, man.Recipient)
+	if !found {
+		key = keys[0]
+	}
+	return &openedSnapshot{store: store, man: man, key: key, found: found}, nil
 }
 
 // artifactPath names an artifact for humans: a file path or an s3:// URL.
