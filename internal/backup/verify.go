@@ -149,7 +149,7 @@ func (v *Verifier) Verify(ctx context.Context, server, snapshot string) (*Verify
 			res.Artifacts = append(res.Artifacts, st)
 			continue
 		}
-		st.SizeOK, st.SumOK, st.DecryptOK, st.Err = checkArtifact(r, entry, decryptWith)
+		st.SizeOK, st.SumOK, st.DecryptOK, st.Err = checkArtifact(r, entry, decryptWith, io.Discard)
 		r.Close()
 		res.Artifacts = append(res.Artifacts, st)
 	}
@@ -179,17 +179,18 @@ func artifactPath(store Store, server, snapshot, file string) string {
 // when decryption stops early on corrupt data.
 //
 // id is nil when no key matches; then only size and SHA-256 are checked.
-// Decryption proves the artifact is readable: age, then zstd to io.Discard.
-// Both formats put headers and trailers around the payload, so a partial copy
+// Decryption proves the artifact is readable: age, then zstd into dst.
+// Verify passes io.Discard; restore passes the file being written. Both
+// formats put headers and trailers around the payload, so a partial copy
 // fails here even if its first bytes look fine.
-func checkArtifact(r io.Reader, entry ArtifactEntry, id age.Identity) (sizeOK, sumOK, decryptOK bool, err error) {
+func checkArtifact(r io.Reader, entry ArtifactEntry, id age.Identity, dst io.Writer) (sizeOK, sumOK, decryptOK bool, err error) {
 	h := sha256.New()
 	counted := &countWriter{}
 	tee := io.TeeReader(r, io.MultiWriter(h, counted))
 
 	var decErr error
 	if id != nil {
-		decErr = decrypt(tee, id)
+		decErr = decrypt(tee, id, dst)
 	}
 	if _, err := io.Copy(io.Discard, tee); err != nil {
 		return false, false, false, fmt.Errorf("read %s: %w", entry.File, err)
@@ -203,7 +204,8 @@ func checkArtifact(r io.Reader, entry ArtifactEntry, id age.Identity) (sizeOK, s
 	return sizeOK, sumOK, decErr == nil, decErr
 }
 
-func decrypt(r io.Reader, id age.Identity) error {
+// decrypt writes the plain data of one artifact to dst.
+func decrypt(r io.Reader, id age.Identity, dst io.Writer) error {
 	ar, err := age.Decrypt(r, id)
 	if err != nil {
 		return fmt.Errorf("age decrypt: %w", err)
@@ -213,7 +215,7 @@ func decrypt(r io.Reader, id age.Identity) error {
 		return fmt.Errorf("zstd init: %w", err)
 	}
 	defer zr.Close()
-	if _, err := io.Copy(io.Discard, zr); err != nil {
+	if _, err := io.Copy(dst, zr); err != nil {
 		return fmt.Errorf("decompress: %w", err)
 	}
 	return nil
