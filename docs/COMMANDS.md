@@ -38,6 +38,7 @@ hints off with `--no-hints` or by setting `BUNKER_NO_HINTS=1`.
 |---|---|
 | [`bunker version`](#version) | print version |
 | [`bunker keygen [--force \| --public]`](#keygen) | generate the age encryption identity, or print its public key |
+| [`bunker config check [file]`](#config-check) | check bunker.yaml or agent.yaml offline, with the files it points to |
 | [`bunker server list`](#server-list) | show configured servers |
 | [`bunker backup run [server...]`](#backup-run) | run a backup |
 | [`bunker backup list [server...]`](#backup-list) | list stored snapshots |
@@ -130,6 +131,61 @@ Notes:
 - **`--force` makes every existing snapshot undecryptable.** The private key is
   not stored anywhere else. Use `--rotate` to change keys.
 - `keygen` reads the config first, so it needs a valid `bunker.yaml`.
+
+---
+
+## config check
+
+!!! note "Pre-release"
+    `config check` is new in v0.7.0, available in pre-releases for testing
+    (from `v0.7.0-dev.3`).
+
+Check a config file before using it, without connecting anywhere.
+
+```bash
+# the bunker.yaml in use
+bunker config check
+
+# an agent.yaml, before copying it to the server
+bunker config check agent.yaml
+```
+
+A file with a top-level `agent:` block is checked as an `agent.yaml`, any
+other as a `bunker.yaml`. Without a file, the `-c` config is checked.
+
+```
+Checking bunker.yaml (bunker.yaml)
+
+  OK    yaml       valid: 3 server(s) (2 over SSH, 1 agent)
+  OK    key        ~/.config/bunker/key.txt: 2 key(s), newest post-quantum
+  OK    recipient  encrypts to age1pq1kq7v3xs4j...0wqmhd9l5c (post-quantum)
+  OK    storage    /var/backups/bunker exists
+  WARN  s3         s3://bunker/: AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are not set in this shell, so S3 commands will fail here
+  FAIL  db-02      ssh key: open /home/me/.ssh/db02: no such file or directory
+  OK    web-01     ssh key bunker_ed25519 readable, 203.0.113.10:22 in known_hosts
+  OK    xcounter   agent server: its agent.yaml on the server says what to back up
+
+Error: 1 check(s) failed
+```
+
+| Check | bunker.yaml | agent.yaml |
+|---|---|---|
+| yaml | fields and rules | fields and rules |
+| key | the identity file exists, parses, and is not readable by others | - |
+| recipient | matches a key in the identity file; warns on a classic key | warns on a classic key |
+| storage | `storage.dir` exists, or will be created by the first backup | - |
+| s3 | credentials are set in the environment | the location |
+| each server | its SSH key parses (no passphrase), its host is in known_hosts | - |
+
+Notes:
+
+- **Never connects** over SSH or to S3 and never writes. S3 credentials are
+  only checked to be set, not tested.
+- Exit code `1` if any check fails; warnings do not fail.
+- For an `agent.yaml`, databases, paths and S3 can only be tested on the
+  server: run [`agent check`](#agent-check) there.
+- A host missing from known_hosts is a warning: connect once with `ssh` to add
+  it after checking its fingerprint.
 
 ---
 

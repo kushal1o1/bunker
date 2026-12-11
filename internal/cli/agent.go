@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"text/tabwriter"
 
 	"github.com/kushal1o1/bunker/internal/agent"
 	"github.com/kushal1o1/bunker/internal/backup"
@@ -139,18 +138,10 @@ any check fails; warnings do not fail.`,
 
 			out := cmd.OutOrStdout()
 			fmt.Fprintf(out, "Checking %s (agent %s)\n\n", p, cfg.Agent.Name)
-			w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-			failed := 0
-			for _, r := range results {
-				if r.Level == agent.Fail {
-					failed++
-				}
-				fmt.Fprintf(w, "  %s\t%s\t%s\n", r.Level, r.Name, r.Detail)
-			}
-			if err := w.Flush(); err != nil {
+			failed, err := printChecks(out, results)
+			if err != nil {
 				return err
 			}
-			fmt.Fprintln(out)
 			if failed > 0 {
 				return fmt.Errorf("%d check(s) failed", failed)
 			}
