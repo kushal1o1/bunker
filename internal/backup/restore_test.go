@@ -1,7 +1,9 @@
 package backup_test
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -103,5 +105,33 @@ func TestRestoreRefusesNonEmptyFolder(t *testing.T) {
 	entries, _ := os.ReadDir(dir)
 	if len(entries) != 1 {
 		t.Errorf("restore wrote into a non-empty folder: %d entries", len(entries))
+	}
+}
+
+func TestStreamGivesDataAndFailsOnCorruption(t *testing.T) {
+	cfg, res := createSnapshot(t, stdResponder)
+	rs := &backup.Restorer{Cfg: cfg}
+	id := res.Artifacts[0].ID
+
+	var out bytes.Buffer
+	if _, err := rs.Stream(context.Background(), "vps-01", res.Snapshot, id, &out); err != nil {
+		t.Fatalf("Stream: %v", err)
+	}
+	if out.String() != string(restoreData(t, id)) {
+		t.Error("streamed data differs from what the server sent")
+	}
+
+	path := filepath.Join(res.Dir, res.Artifacts[0].File)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data[len(data)/2] ^= 0xff
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The exit code is what fails a pipe, so a corrupt artifact must error.
+	if _, err := rs.Stream(context.Background(), "vps-01", res.Snapshot, id, io.Discard); err == nil {
+		t.Fatal("corrupt artifact streamed without an error")
 	}
 }

@@ -112,6 +112,49 @@ func (rs *Restorer) Restore(ctx context.Context, server, snapshot, dir string, o
 	return res, nil
 }
 
+// Stream decrypts one artifact into w, for a pipe into pg_restore or tar.
+//
+// Unlike Restore, the data cannot be checked before it is used: w receives
+// it as it is decrypted. age checks every chunk before releasing it, so
+// corrupt data never reaches w, but data before a bad chunk already has. Any
+// failure (size, SHA-256, decryption) is returned, and the caller must exit
+// non-zero so the pipe can fail.
+func (rs *Restorer) Stream(ctx context.Context, server, snapshot, id string, w io.Writer) (ArtifactEntry, error) {
+	snap, err := openSnapshot(ctx, rs.Cfg, rs.Store, server, snapshot)
+	if err != nil {
+		return ArtifactEntry{}, err
+	}
+	if !snap.found {
+		return ArtifactEntry{}, fmt.Errorf("no key in %s matches manifest recipient %s",
+			pathexp.Expand(rs.Cfg.Encryption.Identity), agekey.Short(snap.man.Recipient))
+	}
+	entries, err := selectArtifacts(snap.man.Artifacts, []string{id})
+	if err != nil {
+		return ArtifactEntry{}, err
+	}
+	entry := entries[0]
+
+	r, err := snap.store.Open(ctx, server, snapshot, entry.File)
+	if err != nil {
+		return entry, err
+	}
+	defer r.Close()
+	sizeOK, sumOK, _, err := checkArtifact(ctxReader{ctx, r}, entry, snap.key.Identity, w)
+	return entry, artifactError(sizeOK, sumOK, err)
+}
+
+// artifactError turns checkArtifact's verdicts into one error, nil when the
+// artifact passed every check.
+func artifactError(sizeOK, sumOK bool, err error) error {
+	switch {
+	case sizeOK && !sumOK:
+		return errors.New("SHA-256 does not match the manifest")
+	case !sizeOK && err == nil:
+		return errors.New("size does not match the manifest")
+	}
+	return err
+}
+
 // selectArtifacts keeps the artifacts named in only, in manifest order. An
 // unknown ID is an error that lists the IDs the snapshot has.
 func selectArtifacts(all []ArtifactEntry, only []string) ([]ArtifactEntry, error) {
@@ -189,12 +232,7 @@ func restoreArtifact(ctx context.Context, snap *openedSnapshot, server, snapshot
 		return err
 	}
 	sizeOK, sumOK, _, err := checkArtifact(ctxReader{ctx, r}, entry, snap.key.Identity, f)
-	switch {
-	case sizeOK && !sumOK:
-		err = errors.New("SHA-256 does not match the manifest")
-	case !sizeOK && err == nil:
-		err = errors.New("size does not match the manifest")
-	}
+	err = artifactError(sizeOK, sumOK, err)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
