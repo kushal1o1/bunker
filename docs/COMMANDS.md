@@ -42,7 +42,7 @@ hints off with `--no-hints` or by setting `BUNKER_NO_HINTS=1`.
 | [`bunker backup run [server...]`](#backup-run) | run a backup |
 | [`bunker backup list [server...]`](#backup-list) | list stored snapshots |
 | [`bunker backup verify <server> <snapshot>`](#backup-verify) | verify a snapshot's checksums, archive integrity and decryption |
-| [`bunker backup restore <server> <snapshot\|latest> --to <dir>`](#backup-restore) | decrypt a snapshot into a local folder, checked like verify |
+| [`bunker backup restore <server> <snapshot\|latest> --to <dir>`](#backup-restore) | decrypt a snapshot into a local folder, or stream one artifact with `--stdout` |
 | [`bunker retention apply [server...]`](#retention-apply) | preview, or with `--yes` delete, snapshots the retention policy drops |
 | [`bunker storage sync [server...]`](#storage-sync) | upload local snapshots that are missing from S3 |
 | [`bunker status [server...]`](#status) | each server's latest snapshot and its agent's last run |
@@ -362,9 +362,9 @@ Notes:
 ## backup restore
 
 !!! note "Pre-release"
-    `backup restore` is new in `v0.7.0-dev`, a pre-release for testing. It
-    is not in v0.6.0. Feedback is welcome in the
-    [issue](https://github.com/kushal1o1/bunker/issues/24).
+    `backup restore` is new in v0.7.0, available in pre-releases for
+    testing (`--stdout` from `v0.7.0-dev.2`). It is not in v0.6.0. Feedback
+    is welcome in the [issue](https://github.com/kushal1o1/bunker/issues/24).
 
 Get the data back from a snapshot as plain files.
 
@@ -378,13 +378,21 @@ bunker backup restore my-vps 2026-10-17T09-12-03 --to ./restore --only postgres/
 
 # the S3 copy instead of the local one
 bunker backup restore my-vps latest --to ./restore --remote
+
+# stream one database into a new database on the server
+ssh admin@my-vps 'createdb mydb_restored'
+bunker backup restore my-vps latest --only postgres/mydb --stdout \
+  | ssh admin@my-vps 'pg_restore -d mydb_restored'
 ```
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--to` | (required) | folder to restore into; must not exist or be empty |
-| `--only` | all | restore only this artifact ID, for example `postgres/mydb`; repeatable |
+| `--to` | | folder to restore into; must not exist or be empty |
+| `--stdout` | `false` | stream one artifact (picked with `--only`) to stdout, for a pipe |
+| `--only` | all | restore only this artifact ID, for example `postgres/mydb`; repeatable with `--to`, exactly one with `--stdout` |
 | `--remote` | `false` | restore the copy in S3 when storage has both `dir` and `s3` |
+
+One of `--to` or `--stdout` is required.
 
 ```
 Restoring my-vps/2026-10-17T09-12-03 from /var/backups/bunker into ./restore
@@ -402,6 +410,33 @@ To put them back, copy them to the server and run there with admin rights:
 |---|---|
 | `postgres/<db>.dump` | `pg_dump` custom format, for `pg_restore` |
 | `files/<path>.tar` | the tar made on the server, not extracted, so owners and permissions survive `tar -xpf` |
+
+### Streaming with --stdout
+
+`--stdout` skips the folder: one artifact is decrypted straight into a pipe,
+so no plain file is written anywhere. The admin's own SSH does the writing.
+
+```bash
+# a folder, unpacked on the server
+bunker backup restore my-vps latest --only files/var/www/my-project/uploads --stdout \
+  | ssh admin@my-vps 'sudo tar -xpf - -C /var/www/my-project'
+
+# a quick restore drill on this machine
+createdb drill
+bunker backup restore my-vps latest --only postgres/mydb --stdout | pg_restore -d drill
+```
+
+A stream cannot be checked before it is used. Corrupt data never comes out
+(age checks every chunk first), but a failure part way stops the stream after
+some data was already sent. bunker then exits `1` and says how much went out.
+So:
+
+- restore into a **new** database, not over a live one
+- run `verify` first for anything important, or use `--to`
+- use `set -o pipefail` so a failed restore fails the whole pipe
+
+Messages go to stderr, so they never mix into the data. bunker refuses
+`--stdout` when stdout is a terminal.
 
 Notes:
 

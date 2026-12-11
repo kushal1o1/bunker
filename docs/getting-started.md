@@ -165,8 +165,8 @@ means the snapshot is fully readable.
 ## 7. Restore a snapshot
 
 !!! note "Pre-release"
-    `backup restore` is in `v0.7.0-dev`, a pre-release for testing. On
-    v0.6.0, restore by hand: decrypt each file with `age -d -i <key>` (age
+    `backup restore` is new in v0.7.0, available in pre-releases for
+    testing (`--stdout` from `v0.7.0-dev.2`). On v0.6.0, restore by hand: decrypt each file with `age -d -i <key>` (age
     v1.4.0 or newer for post-quantum keys), decompress with `zstd -d`, then
     use `pg_restore` or `tar`.
 
@@ -186,3 +186,7 @@ bunker never writes to your servers: copying the files back and running
 `pg_restore` or `tar` needs admin rights and is up to you. The restored files
 are not encrypted, so delete them when done. See
 [backup restore](COMMANDS.md#backup-restore) for `--only` and `--remote`.
+
+To skip the local files, stream one artifact straight to the server with
+`--stdout`, for example into `ssh admin@my-vps 'pg_restore -d newdb'`. See
+[streaming](COMMANDS.md#streaming-with-stdout).
