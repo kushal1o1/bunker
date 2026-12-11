@@ -199,6 +199,10 @@ Ready-made files: [`examples/agent/host/`](https://github.com/kushal1o1/bunker/t
       -p EnvironmentFile=/etc/bunker/agent.env /usr/local/bin/bunker agent check
     ```
 
+    To check only the file, anywhere and without touching databases or S3:
+    `bunker config check agent.yaml`. Handy on a laptop before copying the
+    file to the server.
+
 6. Schedule it. See the files first, then install:
 
     ```bash

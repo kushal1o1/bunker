@@ -140,6 +140,13 @@ encryption:
 See [Configuring bunker.yaml](configuration.md) for every field, multiple
 servers and multiple paths.
 
+Check it before the first backup. This connects to nothing, and reports a
+missing key, a host not yet in `known_hosts` or a typo in the file:
+
+```bash
+bunker config check
+```
+
 ## 5. Take a backup
 
 ```bash
