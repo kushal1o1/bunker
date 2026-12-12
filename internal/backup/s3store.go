@@ -11,6 +11,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kushal1o1/bunker/internal/model"
@@ -243,28 +244,42 @@ func s3Err(key string, err error) error {
 	return fmt.Errorf("s3 %s: %w", key, err)
 }
 
+// manifestReaders is how many manifests List fetches at once. Each fetch is
+// one small GET, so the wait is the network round trip, not the bandwidth.
+const manifestReaders = 8
+
 // List finds snapshot "folders" under the server's prefix and reads each
-// manifest. Keys that are not snapshot IDs are ignored, as locally.
+// manifest, several at a time. Keys that are not snapshot IDs are ignored,
+// as locally. The result stays newest first.
 func (s *S3Store) List(ctx context.Context, server string) ([]SnapshotInfo, error) {
 	ids, err := s.SnapshotIDs(ctx, server)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]SnapshotInfo, 0, len(ids))
-	for _, id := range ids {
-		created, _ := time.Parse(snapshotLayout, id)
-		info := SnapshotInfo{ID: id, Created: created}
-		man, err := s.readManifest(ctx, server, id)
-		switch {
-		case err == nil:
-			info.Status, info.Manifest = Complete, man
-		case errors.Is(err, fs.ErrNotExist):
-			info.Status = NoManifest
-		default:
-			info.Status, info.Err = BadManifest, err
-		}
-		out = append(out, info)
+	out := make([]SnapshotInfo, len(ids))
+	sem := make(chan struct{}, manifestReaders)
+	var wg sync.WaitGroup
+	for i, id := range ids {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			created, _ := time.Parse(snapshotLayout, id)
+			info := SnapshotInfo{ID: id, Created: created}
+			man, err := s.readManifest(ctx, server, id)
+			switch {
+			case err == nil:
+				info.Status, info.Manifest = Complete, man
+			case errors.Is(err, fs.ErrNotExist):
+				info.Status = NoManifest
+			default:
+				info.Status, info.Err = BadManifest, err
+			}
+			out[i] = info
+		}()
 	}
+	wg.Wait()
 	return out, nil
 }
 
@@ -297,15 +312,19 @@ func (s *S3Store) Manifest(ctx context.Context, server, snapshot string) (*Manif
 	return m, err
 }
 
+// readManifest is a single GET. Open would add a HEAD first (Stat), which
+// List would pay once per snapshot; here a missing key still comes back as
+// fs.ErrNotExist, from the read.
 func (s *S3Store) readManifest(ctx context.Context, server, snapshot string) (*Manifest, error) {
-	r, err := s.Open(ctx, server, snapshot, ManifestName)
+	key := s.key(server, snapshot, ManifestName)
+	obj, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
 	if err != nil {
-		return nil, err
+		return nil, s3Err(key, err)
 	}
-	defer r.Close()
-	data, err := io.ReadAll(r)
+	defer obj.Close()
+	data, err := io.ReadAll(obj)
 	if err != nil {
-		return nil, s3Err(s.key(server, snapshot, ManifestName), err)
+		return nil, s3Err(key, err)
 	}
 	return ParseManifest(data, "s3://"+s.bucket+"/"+s.key(server, snapshot, ManifestName))
 }
