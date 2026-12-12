@@ -37,13 +37,13 @@ hints off with `--no-hints` or by setting `BUNKER_NO_HINTS=1`.
 | Command | Purpose |
 |---|---|
 | [`bunker version`](#version) | print version |
-| [`bunker keygen [--force \| --public]`](#keygen) | generate the age encryption identity, or print its public key |
+| [<code>bunker keygen [--force &#124; --public]</code>](#keygen) | generate the age encryption identity, or print its public key |
 | [`bunker config check [file]`](#config-check) | check bunker.yaml or agent.yaml offline, with the files it points to |
 | [`bunker server list`](#server-list) | show configured servers |
 | [`bunker backup run [server...]`](#backup-run) | run a backup |
 | [`bunker backup list [server...]`](#backup-list) | list stored snapshots |
 | [`bunker backup verify <server> <snapshot>`](#backup-verify) | verify a snapshot's checksums, archive integrity and decryption |
-| [`bunker backup restore <server> <snapshot\|latest> --to <dir>`](#backup-restore) | decrypt a snapshot into a local folder, or stream one artifact with `--stdout` |
+| [<code>bunker backup restore &lt;server&gt; &lt;snapshot&#124;latest&gt; --to &lt;dir&gt;</code>](#backup-restore) | decrypt a snapshot into a local folder, or stream one artifact with `--stdout` |
 | [`bunker retention apply [server...]`](#retention-apply) | preview, or with `--yes` delete, snapshots the retention policy drops |
 | [`bunker storage sync [server...]`](#storage-sync) | upload local snapshots that are missing from S3 |
 | [`bunker status [server...]`](#status) | each server's latest snapshot and its agent's last run |
