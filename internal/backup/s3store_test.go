@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/johannesboyne/gofakes3"
@@ -367,5 +368,132 @@ func TestS3ServerFiles(t *testing.T) {
 	}
 	if _, err := st.GetServerFile(ctx, "vps-01", backup.StatusName); err != nil {
 		t.Errorf("deleting a snapshot removed status.json: %v", err)
+	}
+}
+
+// countingTransport counts S3 requests by kind: HEAD, manifest GET, LIST.
+type countingTransport struct {
+	next http.RoundTripper
+	mu   sync.Mutex
+	n    map[string]int
+}
+
+func (c *countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	kind := r.Method
+	switch {
+	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/"+backup.ManifestName):
+		kind = "manifest GET"
+	case r.Method == http.MethodGet && r.URL.Query().Has("prefix"):
+		kind = "LIST"
+	}
+	c.mu.Lock()
+	c.n[kind]++
+	c.mu.Unlock()
+	return c.next.RoundTrip(r)
+}
+
+// List is what retention, backup list and storage sync pay per server: one
+// LIST, then one GET per snapshot for its manifest. Regression test: each
+// manifest read used to make a HEAD before its GET.
+func TestS3ListOneRequestPerSnapshot(t *testing.T) {
+	f := startFakeS3(t)
+	spec := model.S3Spec{Endpoint: f.url, Bucket: testBucket}
+	ctx := context.Background()
+	st, err := backup.NewS3StoreForTest(spec, f.transport)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ids := []string{"2026-10-01T09-00-00", "2026-10-02T09-00-00", "2026-10-03T09-00-00",
+		"2026-10-04T09-00-00", "2026-10-05T09-00-00", "2026-10-06T09-00-00",
+		"2026-10-07T09-00-00", "2026-10-08T09-00-00", "2026-10-09T09-00-00", "2026-10-10T09-00-00"}
+	art := backup.ArtifactEntry{ID: "files/x", File: "files/x.tar.zst.age", Size: 1, SHA256: "00"}
+	for _, id := range ids[1:] {
+		m := &backup.Manifest{Server: "web", Snapshot: id, Recipient: "age1x", Artifacts: []backup.ArtifactEntry{art}}
+		if err := st.PutManifest(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The oldest has an artifact but no manifest: a run that never finished.
+	w, err := st.Create(ctx, "web", ids[0], art.File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Write([]byte("x"))
+	if err := w.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	counter := &countingTransport{next: f.transport, n: map[string]int{}}
+	counted, err := backup.NewS3StoreForTest(spec, counter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snaps, err := counted.List(ctx, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(snaps) != len(ids) {
+		t.Fatalf("List returned %d snapshots, want %d", len(snaps), len(ids))
+	}
+	for i, s := range snaps {
+		want := ids[len(ids)-1-i]
+		if s.ID != want {
+			t.Errorf("snaps[%d] = %s, want %s (newest first)", i, s.ID, want)
+		}
+		wantStatus := backup.Complete
+		if s.ID == ids[0] {
+			wantStatus = backup.NoManifest
+		}
+		if s.Status != wantStatus {
+			t.Errorf("%s: status %v, want %v (%v)", s.ID, s.Status, wantStatus, s.Err)
+		}
+	}
+	if counter.n[http.MethodHead] != 0 || counter.n["manifest GET"] != len(ids) || counter.n["LIST"] != 1 {
+		t.Errorf("requests = %v, want 1 LIST, %d manifest GETs and no HEAD", counter.n, len(ids))
+	}
+}
+
+// orderTransport records the requests that delete objects, in order.
+type orderTransport struct {
+	next http.RoundTripper
+	mu   sync.Mutex
+	seen []string
+}
+
+func (o *orderTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Method == http.MethodDelete || (r.Method == http.MethodPost && r.URL.Query().Has("delete")) {
+		o.mu.Lock()
+		o.seen = append(o.seen, r.Method+" "+r.URL.Path)
+		o.mu.Unlock()
+	}
+	return o.next.RoundTrip(r)
+}
+
+// On S3 too the manifest is deleted on its own, before the artifacts, so a
+// delete cut short never leaves a snapshot that looks complete.
+func TestS3DeleteRemovesManifestFirst(t *testing.T) {
+	f := startFakeS3(t)
+	cfg := s3Config(t, stdResponder, f, false)
+	ctx := context.Background()
+	res, err := f.runner(t, cfg).Run(ctx, "vps-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	order := &orderTransport{next: f.transport}
+	st, err := backup.NewS3StoreForTest(*cfg.Storage.S3, order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Delete(ctx, "vps-01", res.Snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if len(order.seen) < 2 || !strings.HasPrefix(order.seen[0], "DELETE ") || !strings.HasSuffix(order.seen[0], "/"+backup.ManifestName) {
+		t.Fatalf("delete requests = %v, want the manifest deleted alone first", order.seen)
+	}
+	if snaps, err := st.List(ctx, "vps-01"); err != nil || len(snaps) != 0 {
+		t.Fatalf("after delete, List = %+v, %v; want nothing left", snaps, err)
 	}
 }

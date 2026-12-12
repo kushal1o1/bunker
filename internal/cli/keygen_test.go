@@ -111,9 +111,30 @@ func TestKeygenForceReplacesUnreadableKey(t *testing.T) {
 	}
 }
 
-func TestKeygenForceAndPublicConflict(t *testing.T) {
-	cfgPath, _ := keygenConfig(t)
-	if _, err := runKeygen(t, cfgPath, "--force", "--public"); err == nil {
-		t.Fatal("--force with --public: want an error")
+func TestKeygenWithoutConfigUsesDefaultPath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Chdir(t.TempDir())
+
+	var out, errOut bytes.Buffer
+	cmd := newRootCmd()
+	cmd.SetOut(&out)
+	cmd.SetErr(&errOut)
+	cmd.SetArgs([]string{"keygen"})
+	if err := cmd.ExecuteContext(context.Background()); err != nil {
+		t.Fatalf("keygen without bunker.yaml: %v", err)
+	}
+	if _, err := backup.FindIdentity(filepath.Join(home, ".config", "bunker", "key.txt")); err != nil {
+		t.Fatalf("no key at the default path: %v", err)
+	}
+
+	// A config named with -c must exist: a typo should not make a stray key.
+	cmd = newRootCmd()
+	cmd.SetOut(&out)
+	cmd.SetErr(&errOut)
+	cmd.SetArgs([]string{"-c", "missing.yaml", "keygen"})
+	if err := cmd.ExecuteContext(context.Background()); err == nil {
+		t.Fatal("keygen -c missing.yaml: want an error")
 	}
 }

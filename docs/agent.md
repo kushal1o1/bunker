@@ -1,4 +1,4 @@
-# Agent mode
+# Agent mode ![](assets/images/agent-cat.webp)
 
 Run bunker on the server itself. It backs the server up and pushes straight
 to S3: no machine of yours has to be on, and nothing logs in to the server.
@@ -7,38 +7,21 @@ The agent holds only the age **public** key and an S3 key that can only
 **upload**, so a hacked server can neither read nor delete old backups.
 Verify, retention and restore stay on your laptop.
 
-```mermaid
-flowchart LR
-    subgraph server["server"]
-        D["databases · files"] --> A["bunker agent<br/>zstd → age (public key)"]
-    end
-    A -->|upload-only key| S[("S3")]
-    S --> L["your laptop (private key)<br/>status · list · verify · retention"]
-```
+![The bunker agent on the server compresses with zstd, encrypts with age to the public key and checksums with sha256, then uploads with an upload-only key to S3. Your laptop holds the private key and runs status, list, verify, retention and restore.](assets/images/agent-overview.webp)
 
 Two ways to run it, same binary:
 
 **Host agent**: a systemd timer on a plain server.
 
-```mermaid
-flowchart LR
-    T["systemd timer"] --> H["bunker<br/>user bunker"]
-    H -->|socket, peer login| P[("Postgres")]
-    H -->|ACL read| F["files"]
-```
+![Host agent: a systemd timer starts bunker as the user bunker, which reads Postgres over the local socket with peer login and reads files through ACLs.](assets/images/agent-host.webp)
 
 **Container agent**: one container next to your Docker stacks. It covers
 databases in containers and named volumes, without the Docker socket or root.
 
-```mermaid
-flowchart LR
-    C["cron"] --> K["bunker container<br/>uid 10001"]
-    K -->|bunker-net, pgpass| P[("Postgres containers")]
-    K -->|read-only mounts| V["volumes"]
-```
+![Container agent: host cron runs the bunker Docker container as uid 10001, read-only and without the Docker socket. It reaches Postgres containers over bunker-net with a pgpass file and reads volumes mounted read-only.](assets/images/agent-container.webp)
 
 Agent mode runs on Linux servers. The laptop side (`status`, `list`, `verify`,
-`retention`) works on Linux, macOS and Windows.
+`retention`, `restore`) works on Linux, macOS and Windows.
 
 ## 1. On your laptop
 
@@ -124,10 +107,13 @@ Ready-made files: [`examples/agent/host/`](https://github.com/kushal1o1/bunker/t
     GRANT pg_read_all_data TO bunker;   -- Postgres 14+
     ```
 
-3. Install the binary. Agent mode needs `v0.5.0` or later:
+    Run it as the Postgres admin: `sudo -u postgres psql`.
+
+3. Install the binary. Agent mode needs `v0.5.0` or later, notifications
+   `v0.7.0`:
 
     ```bash
-    VERSION=v0.5.0
+    VERSION=v0.7.0
     FILE=bunker-linux-amd64    # or bunker-linux-arm64 (uname -m prints aarch64)
     curl -LO https://github.com/kushal1o1/bunker/releases/download/$VERSION/$FILE
     curl -LO https://github.com/kushal1o1/bunker/releases/download/$VERSION/checksums.txt
@@ -299,7 +285,7 @@ One agent container per server covers every project on it. Ready-made files:
    these steps use `/opt/bunker-agent`):
 
     ```bash
-    VERSION=v0.5.0
+    VERSION=v0.7.0
     BASE=https://raw.githubusercontent.com/kushal1o1/bunker/$VERSION/examples/agent/docker
     sudo mkdir -p /opt/bunker-agent && sudo chown $USER /opt/bunker-agent
     cd /opt/bunker-agent
@@ -325,7 +311,7 @@ One agent container per server covers every project on it. Ready-made files:
 
         services:
           bunker-agent:
-            image: ghcr.io/kushal1o1/bunker:v0.5.0
+            image: ghcr.io/kushal1o1/bunker:v0.7.0
             command: agent run
             env_file: agent.env                # read by compose on the host, not by the container
             environment:
@@ -465,7 +451,7 @@ Files only their owner can read (mode `600`) cannot be backed up this way;
 | an upload-only S3 key | S3 read or delete |
 | read-only database roles | database write |
 | read access to what you grant or mount | root, the Docker socket, capabilities |
-| outbound connections to S3 | a listening port |
+| outbound connections to S3, and to the notify URL if set | a listening port |
 
 ## Removing it
 
@@ -482,6 +468,10 @@ Without bunker on the host: `sudo rm /etc/cron.d/bunker-agent`.
 
 - `bunker status` on your laptop shows each agent's last run and newest
   snapshot, and exits `1` when one needs attention.
+- With `BUNKER_NOTIFY_URL` in `agent.env`, the agent sends a message when a
+  run fails. An agent that stopped running cannot report itself: run
+  `bunker status --notify` from cron on a machine that is always on to catch
+  that too. See [Notifications](notifications.md).
 - On the server: `journalctl -u bunker-agent` (host) or
   `/var/log/bunker-agent.log` (container).
 - A run that dies halfway leaves files without `manifest.json` (an upload key

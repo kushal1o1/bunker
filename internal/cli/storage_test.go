@@ -25,6 +25,7 @@ type memStore struct {
 	mu          sync.Mutex
 	files       map[string][]byte // server/snapshot/file
 	serverFiles map[string][]byte // server/status.json
+	commits     int               // files written, manifests included
 }
 
 func newMemStore() *memStore {
@@ -67,6 +68,7 @@ func (w *memWriter) Commit() error {
 	w.m.mu.Lock()
 	defer w.m.mu.Unlock()
 	w.m.files[w.key] = w.buf.Bytes()
+	w.m.commits++
 	return nil
 }
 
@@ -205,9 +207,17 @@ func TestStorageSyncUploadsMissingSnapshots(t *testing.T) {
 		t.Error("artifact was not copied")
 	}
 
-	// A second sync has nothing to do.
+	// A second sync has nothing to do: it must not upload anything again.
+	remote.mu.Lock()
+	before := remote.commits
+	remote.mu.Unlock()
 	if err := ExecuteContext(context.Background(), []string{"-c", cfgPath, "storage", "sync"}); err != nil {
 		t.Fatalf("second sync: %v", err)
+	}
+	remote.mu.Lock()
+	defer remote.mu.Unlock()
+	if remote.commits != before {
+		t.Errorf("second sync wrote %d files, want 0", remote.commits-before)
 	}
 }
 

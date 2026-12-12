@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -155,21 +156,29 @@ func (c *Config) Validate() error {
 			return err
 		}
 	}
+	if r := c.Retention; r.Daily < 0 || r.Weekly < 0 || r.Monthly < 0 {
+		return errors.New("retention: daily, weekly and monthly must be 0 or more")
+	}
 	if r := c.Encryption.Recipient; r != "" {
 		if _, err := agekey.ParseRecipient(r); err != nil {
-			return fmt.Errorf("encryption.recipient %q is not an age public key (age1...): %w", r, err)
+			return fmt.Errorf("encryption.recipient: %w", err)
 		}
 	}
-	for name, s := range c.Servers {
+	for _, name := range c.ServerNames() {
+		if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\") || strings.TrimSpace(name) != name {
+			return fmt.Errorf("server name %q: must be a plain name, without slashes or spaces around it", name)
+		}
+		s := c.Servers[name]
 		if s.Agent {
 			if err := validateAgentServer(name, s, c.Storage.S3 != nil); err != nil {
 				return err
 			}
 			continue
 		}
-		if err := validateServer(name, s); err != nil {
+		if err := validateServer(name, &s); err != nil {
 			return err
 		}
+		c.Servers[name] = s
 	}
 	return nil
 }
@@ -237,7 +246,8 @@ func ValidateS3(s *model.S3Spec) error {
 	return nil
 }
 
-func validateServer(name string, s model.ServerSpec) error {
+// validateServer checks one pull server and cleans its paths in place.
+func validateServer(name string, s *model.ServerSpec) error {
 	if strings.TrimSpace(s.Host) == "" {
 		return fmt.Errorf("server %q: host is required", name)
 	}
@@ -255,19 +265,73 @@ func validateServer(name string, s model.ServerSpec) error {
 	if s.Backup.Postgres == nil && len(s.Backup.Paths) == 0 {
 		return fmt.Errorf("server %q: backup must define at least one postgres db or file path", name)
 	}
-	if s.Backup.Postgres != nil {
-		for _, db := range s.Backup.Postgres.Databases {
-			if strings.TrimSpace(db) == "" {
-				return fmt.Errorf("server %q: postgres db name cannot be empty", name)
-			}
+	if pg := s.Backup.Postgres; pg != nil {
+		where := fmt.Sprintf("server %q: backup.postgres", name)
+		if err := CheckPort(where, pg.Port); err != nil {
+			return err
+		}
+		if err := CheckDatabases(where, pg.Databases); err != nil {
+			return err
 		}
 	}
-	for _, p := range s.Backup.Paths {
-		if strings.TrimSpace(p) == "" {
-			return fmt.Errorf("server %q: backup path cannot be empty", name)
-		}
+	paths, err := CleanPaths(fmt.Sprintf("server %q: backup.paths", name), s.Backup.Paths)
+	if err != nil {
+		return err
+	}
+	s.Backup.Paths = paths
+	return nil
+}
+
+// CheckPort accepts 0 (the tool's default) up to 65535. Shared with
+// agent.yaml.
+func CheckPort(where string, port int) error {
+	if port < 0 || port > 65535 {
+		return fmt.Errorf("%s: port out of range: %d", where, port)
 	}
 	return nil
+}
+
+// CheckDatabases checks the database names of one Postgres target. Each
+// becomes a file name, so a slash or "..", or a name listed twice, is
+// refused. Shared with agent.yaml.
+func CheckDatabases(where string, dbs []string) error {
+	if len(dbs) == 0 {
+		return fmt.Errorf("%s: dbs is required", where)
+	}
+	seen := map[string]bool{}
+	for _, db := range dbs {
+		if db == "" || strings.ContainsAny(db, "/\\") || db == "." || db == ".." || strings.TrimSpace(db) != db {
+			return fmt.Errorf("%s: invalid database name %q", where, db)
+		}
+		if seen[db] {
+			return fmt.Errorf("%s: database %q is listed twice", where, db)
+		}
+		seen[db] = true
+	}
+	return nil
+}
+
+// CleanPaths checks the folders to archive and returns them cleaned, so
+// "/srv/data/" is archived as /srv/data. Each must be absolute, / itself is
+// refused, and a path listed twice is an error. Shared with agent.yaml.
+func CleanPaths(where string, paths []string) ([]string, error) {
+	out := make([]string, 0, len(paths))
+	seen := map[string]bool{}
+	for _, p := range paths {
+		if !path.IsAbs(p) {
+			return nil, fmt.Errorf("%s: %q must be an absolute path", where, p)
+		}
+		clean := path.Clean(p)
+		if clean == "/" {
+			return nil, fmt.Errorf("%s: refusing to archive / (list the folders you need)", where)
+		}
+		if seen[clean] {
+			return nil, fmt.Errorf("%s: %q is listed twice", where, p)
+		}
+		seen[clean] = true
+		out = append(out, clean)
+	}
+	return out, nil
 }
 
 func (c *Config) ServerNames() []string {

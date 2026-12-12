@@ -98,6 +98,11 @@ func Connect(ctx context.Context, cfg Config) (*Client, error) {
 		return nil, fmt.Errorf("ssh %s: %w", where, err)
 	}
 
+	// Offer only the host key types known_hosts holds for this host. Without
+	// this the server may pick a type the file does not list (ECDSA before
+	// Ed25519 by default), and a genuine host fails as "key mismatch".
+	clientCfg.HostKeyAlgorithms = knownKeyAlgorithms(hostKeyCB, addr, conn.RemoteAddr())
+
 	// x/crypto/ssh has no context support, so the handshake is bounded two
 	// ways: a deadline on the socket for a peer that accepts the connection
 	// but never speaks SSH, and closing the socket if ctx is cancelled
@@ -126,6 +131,44 @@ func Connect(ctx context.Context, cfg Config) (*Client, error) {
 	go c.keepAlive(cfg.KeepAlive)
 	return c, nil
 }
+
+// knownKeyAlgorithms returns the host key algorithms matching the keys
+// known_hosts lists for host. It asks the callback about a key that is never
+// in the file: knownhosts then answers with a KeyError listing the keys it
+// does have. Nil (the library default) when the host is not in the file, so
+// the handshake fails with the usual "key is unknown".
+func knownKeyAlgorithms(cb ssh.HostKeyCallback, host string, remote net.Addr) []string {
+	var kerr *knownhosts.KeyError
+	if err := cb(host, remote, probeKey{}); !errors.As(err, &kerr) || len(kerr.Want) == 0 {
+		return nil
+	}
+	var algos []string
+	seen := map[string]bool{}
+	add := func(a string) {
+		if !seen[a] {
+			seen[a] = true
+			algos = append(algos, a)
+		}
+	}
+	for _, k := range kerr.Want {
+		if t := k.Key.Type(); t == ssh.KeyAlgoRSA {
+			// One RSA key can sign with any of these.
+			add(ssh.KeyAlgoRSASHA512)
+			add(ssh.KeyAlgoRSASHA256)
+			add(ssh.KeyAlgoRSA)
+		} else {
+			add(t)
+		}
+	}
+	return algos
+}
+
+// probeKey is a public key that matches no known_hosts line.
+type probeKey struct{}
+
+func (probeKey) Type() string                        { return "bunker-probe" }
+func (probeKey) Marshal() []byte                     { return []byte("bunker-probe") }
+func (probeKey) Verify([]byte, *ssh.Signature) error { return errors.New("probe key") }
 
 // keepAlive sends an OpenSSH keepalive every interval. Any reply counts, even
 // "unsupported": it proves the host and sshd are alive. After keepAliveMax

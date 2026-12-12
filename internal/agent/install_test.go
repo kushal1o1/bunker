@@ -150,7 +150,7 @@ func TestInstallSystemdRefusals(t *testing.T) {
 		{"no systemd", "systemd is not running", func(in *agent.Installer, _ *agent.SystemdOptions) {
 			os.RemoveAll(filepath.Join(in.Root, "run"))
 		}},
-		{"path with space", "without spaces", func(_ *agent.Installer, o *agent.SystemdOptions) { o.Binary = "/opt/my tools/bunker" }},
+		{"path with space", "letters, digits", func(_ *agent.Installer, o *agent.SystemdOptions) { o.Binary = "/opt/my tools/bunker" }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -213,6 +213,14 @@ func TestInstallCron(t *testing.T) {
 	empty := t.TempDir()
 	if err := in.InstallCron(empty, "02:05"); err == nil || !strings.Contains(err.Error(), "no docker-compose.yml") {
 		t.Errorf("folder without compose: err = %v", err)
+	}
+
+	// The cron line runs in a root shell: a folder name must never be able
+	// to add a command to it.
+	for _, bad := range []string{dir + ";touch /x", dir + "/$(id)", dir + "/`id`", "relative/dir"} {
+		if err := in.InstallCron(bad, "02:05"); err == nil || !strings.Contains(err.Error(), "letters, digits") {
+			t.Errorf("--docker %q: err = %v, want it refused", bad, err)
+		}
 	}
 }
 

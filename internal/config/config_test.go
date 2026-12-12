@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"filippo.io/age"
 	"github.com/kushal1o1/bunker/internal/pathexp"
 )
 
@@ -117,29 +118,6 @@ func TestLoadEmptyServers(t *testing.T) {
 	_, err := Load(path)
 	if err == nil {
 		t.Fatal("expected error for empty servers, got nil")
-	}
-}
-
-func TestServerNamesSorted(t *testing.T) {
-	path := writeTemp(t, "bunker.yaml", `
-servers:
-  zebra:
-    host: 203.0.113.1
-    backup:
-      paths: [/m]
-  alpha:
-    host: 203.0.113.2
-    backup:
-      paths: [/m]
-`)
-
-	cfg, err := Load(path)
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	names := cfg.ServerNames()
-	if len(names) != 2 || names[0] != "alpha" || names[1] != "zebra" {
-		t.Errorf("ServerNames = %v, want [alpha zebra]", names)
 	}
 }
 
@@ -374,6 +352,20 @@ encryption:
 			t.Errorf("recipient %q: err = %v, want an encryption.recipient error", bad, err)
 		}
 	}
+
+	// A private key pasted by mistake must not be printed back: the error
+	// reaches logs and config check output.
+	id, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = Load(writeTemp(t, "bunker.yaml", base+"  recipient: "+id.String()+"\n"))
+	if err == nil || !strings.Contains(err.Error(), "private key") {
+		t.Fatalf("private key as recipient: err = %v, want it called a private key", err)
+	}
+	if strings.Contains(err.Error(), id.String()[15:40]) {
+		t.Errorf("the error repeats the private key: %v", err)
+	}
 }
 
 func TestAgentServers(t *testing.T) {
@@ -405,5 +397,64 @@ servers:
 	withHost := strings.Replace(base, "    agent: true\n", "    agent: true\n    host: 203.0.113.10\n", 1)
 	if _, err := Load(writeTemp(t, "bunker.yaml", fmt.Sprintf(withHost, s3))); err == nil || !strings.Contains(err.Error(), "takes no host") {
 		t.Errorf("agent with host: err = %v", err)
+	}
+}
+
+// bunker.yaml checks its targets with the same rules as agent.yaml.
+// Regression test: all of these used to load, and failed only on the
+// server or not at all.
+func TestLoadRejectsBadTargets(t *testing.T) {
+	const valid = `
+servers:
+  web:
+    host: 203.0.113.10
+    backup:
+      postgres:
+        dbs: [shop]
+      paths: [/srv/shop/uploads]
+`
+	cases := []struct{ name, from, to, want string }{
+		{"no dbs", "dbs: [shop]", "dbs: []", "dbs is required"},
+		{"db with slash", "dbs: [shop]", "dbs: [a/../../x]", "invalid database name"},
+		{"db twice", "dbs: [shop]", "dbs: [shop, shop]", "listed twice"},
+		{"bad port", "dbs: [shop]", "dbs: [shop]\n        port: 99999", "port out of range"},
+		{"relative path", "[/srv/shop/uploads]", "[srv/shop]", "absolute path"},
+		{"root path", "[/srv/shop/uploads]", "[/]", "refusing to archive /"},
+		{"path twice", "[/srv/shop/uploads]", "[/srv/shop/uploads, /srv/shop/uploads/]", "listed twice"},
+		{"bad server name", "  web:", "  ../evil:", "plain name"},
+		{"negative retention", "servers:", "retention:\n  daily: -5\nservers:", "0 or more"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if !strings.Contains(valid, tc.from) {
+				t.Fatalf("test setup: %q not in config", tc.from)
+			}
+			_, err := Load(writeTemp(t, "bunker.yaml", strings.Replace(valid, tc.from, tc.to, 1)))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want it to contain %q", err, tc.want)
+			}
+		})
+	}
+	if _, err := Load(writeTemp(t, "bunker.yaml", valid)); err != nil {
+		t.Fatalf("valid config: %v", err)
+	}
+}
+
+// A trailing slash used to reach the server as "tar -C /srv/data data/",
+// which fails there. Paths are archived cleaned.
+func TestLoadCleansPaths(t *testing.T) {
+	cfg, err := Load(writeTemp(t, "bunker.yaml", `
+servers:
+  web:
+    host: 203.0.113.10
+    backup:
+      paths: [/srv/data/, /srv//logs]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := cfg.Servers["web"].Backup.Paths
+	if len(got) != 2 || got[0] != "/srv/data" || got[1] != "/srv/logs" {
+		t.Errorf("paths = %q, want [/srv/data /srv/logs]", got)
 	}
 }

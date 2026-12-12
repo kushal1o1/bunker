@@ -28,6 +28,10 @@ func ParseRecipient(s string) (Recipient, error) {
 	var r Recipient
 	var err error
 	switch {
+	case strings.HasPrefix(strings.ToUpper(s), "AGE-SECRET-KEY-"):
+		// Never echo it: this error reaches logs and config check output.
+		return nil, errors.New("this is a private key (AGE-SECRET-KEY-...), not a public key: " +
+			"remove it, put the output of bunker keygen --public here, and treat the key as exposed")
 	case strings.HasPrefix(s, "age1pq1"):
 		r, err = age.ParseHybridRecipient(s)
 	case strings.HasPrefix(s, "age1"):
@@ -37,7 +41,7 @@ func ParseRecipient(s string) (Recipient, error) {
 		return nil, errors.New("not an age public key (age1pq1... or age1...)")
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("not an age public key: %w", err)
 	}
 	return r, nil
 }

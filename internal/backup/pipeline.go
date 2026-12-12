@@ -142,8 +142,14 @@ func TakeSnapshot(ctx context.Context, ex execx.Executor, store Store, server st
 	if len(arts) == 0 {
 		return nil, fmt.Errorf("%s: nothing to back up", server)
 	}
+	if err := CheckArtifacts(arts); err != nil {
+		return nil, fmt.Errorf("%s: %w", server, err)
+	}
 	now := time.Now().UTC()
-	snapshot := NewSnapshotID(now)
+	snapshot, err := reserveSnapshot(ctx, store, server, now)
+	if err != nil {
+		return nil, err
+	}
 	fail := func(err error) (*Manifest, error) {
 		cleanup(ctx, store, server, snapshot)
 		return nil, err

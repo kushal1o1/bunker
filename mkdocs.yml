@@ -12,6 +12,8 @@ theme:
   name: material
   logo: assets/images/bunker-white.png
   favicon: assets/images/favicon.png
+  # System fonts: nothing is loaded from Google Fonts.
+  font: false
   icon:
     admonition:
       example: material/file-document-outline
@@ -31,11 +33,20 @@ theme:
   features:
     - navigation.sections
     - navigation.top
+    - navigation.footer
     - toc.follow
     - content.code.copy
 
+copyright: bunker is MIT licensed
+
+extra:
+  generator: false
+
 extra_css:
   - assets/css/monochrome.css
+extra_javascript:
+  - assets/js/commands.js
+  - assets/js/roadmap.js
 
 nav:
   - Home: index.md
@@ -52,17 +63,21 @@ plugins:
 
 markdown_extensions:
   - admonition
+  - attr_list
   - pymdownx.details
   - tables
-  - toc:
-      permalink: true
+  - toc
   - pymdownx.superfences:
       custom_fences:
         - name: mermaid
           class: mermaid
           format: !!python/name:pymdownx.superfences.fence_code_format
-  - pymdownx.highlight
+  - pymdownx.highlight:
+      pygments_lang_class: true
   - pymdownx.inlinehilite
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
 
 validation:
   links:

@@ -67,6 +67,7 @@ func TestLoadRejects(t *testing.T) {
 		{"private key", "encryption:\n", "encryption:\n  identity: ~/.config/bunker/key.txt\n", "never hold the private key"},
 		{"no recipient", "  recipient: " + testRecipient, "", "encryption.recipient is required"},
 		{"bad recipient", testRecipient, "age1nope", "not an age public key"},
+		{"private key as recipient", testRecipient, "AGE-SECRET-KEY-1QQQSECRET", "this is a private key"},
 		{"local storage", "storage:\n", "storage:\n  dir: /backups\n", "S3 only"},
 		{"no s3", "  s3:\n    endpoint: https://s3.example.com/\n    bucket: my-bunker\n    prefix: /prod\n", "", "storage.s3 is required"},
 		{"bad name", "name: web-01", "name: ../web", "agent.name"},
@@ -78,6 +79,7 @@ func TestLoadRejects(t *testing.T) {
 		{"relative path", "/data/shop/uploads/", "data", "absolute path"},
 		{"root path", "/data/shop/uploads/", "/", "refusing to archive /"},
 		{"path twice", "[/data/shop/uploads/]", "[/data/shop/uploads/, /data/shop/uploads]", "listed twice"},
+		{"paths collide", "[/data/shop/uploads/]", "[/data/shop-uploads, /data/shop/uploads]", "would both be saved as"},
 		{"bad port", "      user: bunker\n", "      port: 70000\n", "port out of range"},
 	}
 	for _, tc := range cases {
@@ -116,5 +118,15 @@ func TestFolder(t *testing.T) {
 		if got := tc.tgt.Folder(); got != tc.want {
 			t.Errorf("Folder(%+v) = %q, want %q", tc.tgt, got, tc.want)
 		}
+	}
+}
+
+// A private key pasted as recipient must not be printed back: agent errors
+// reach journald and agent install output.
+func TestLoadDoesNotEchoPrivateKey(t *testing.T) {
+	const secret = "AGE-SECRET-KEY-1QQQSECRETSECRETSECRET"
+	_, err := load(t, strings.Replace(validConfig, testRecipient, secret, 1))
+	if err == nil || strings.Contains(err.Error(), "SECRETSECRET") {
+		t.Fatalf("err = %v, want an error that does not repeat the key", err)
 	}
 }

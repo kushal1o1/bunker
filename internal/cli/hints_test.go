@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"reflect"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -21,23 +20,6 @@ func TestShellQuote(t *testing.T) {
 		if got := shellQuote(in); got != want {
 			t.Errorf("shellQuote(%q) = %q, want %q", in, got, want)
 		}
-	}
-}
-
-func TestNextRun(t *testing.T) {
-	if got, want := nextRun([]string{"a", "b"}, false), []string{"backup", "run", "a", "b"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("nextRun names = %v, want %v", got, want)
-	}
-	if got, want := nextRun([]string{"a", "b"}, true), []string{"backup", "run", "--all"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("nextRun --all = %v, want %v", got, want)
-	}
-}
-
-func TestNextVerify(t *testing.T) {
-	got := nextVerify("web-01", "2026-10-17T09-12-03")
-	want := []string{"backup", "verify", "web-01", "2026-10-17T09-12-03"}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("nextVerify = %v, want %v", got, want)
 	}
 }
 

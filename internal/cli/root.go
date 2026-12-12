@@ -7,7 +7,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var version = "0.6.0"
+// version is replaced with the git tag by the release build (-ldflags -X).
+// The default is written the same way, with the "v", so a go install build
+// prints the same as a release binary.
+var version = "v0.7.0"
 
 var configPath string
 

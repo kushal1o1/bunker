@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"fmt"
 	"path"
 	"strconv"
 	"strings"
@@ -54,7 +55,9 @@ func (a *PostgresArtifact) Argv() []string {
 	if a.User != "" {
 		args = append(args, "-U", a.User)
 	}
-	return append(args, a.DB)
+	// "--" ends the options: a database name starting with "-" (say
+	// --file=/tmp/x, which would write on the server) stays a name.
+	return append(args, "--", a.DB)
 }
 
 // ProbeArgv is Argv with --schema-only: the same connection and login as a
@@ -73,6 +76,26 @@ func (a *FilesArtifact) ID() string {
 	return "files/" + strings.TrimPrefix(a.RemotePath, "/")
 }
 
+// CheckArtifacts refuses two targets that would be stored under the same ID
+// or file name: the second would overwrite the first. Paths can collide
+// without being equal, since "/" becomes "-" in file names: /srv/a-b and
+// /srv/a/b are both files/srv-a-b.tar.zst.age.
+func CheckArtifacts(arts []Artifact) error {
+	ids := map[string]bool{}
+	files := map[string]string{}
+	for _, a := range arts {
+		if ids[a.ID()] {
+			return fmt.Errorf("%s is listed twice", a.ID())
+		}
+		ids[a.ID()] = true
+		if other, ok := files[a.FilePath()]; ok {
+			return fmt.Errorf("%s and %s would both be saved as %s: rename or drop one", other, a.ID(), a.FilePath())
+		}
+		files[a.FilePath()] = a.ID()
+	}
+	return nil
+}
+
 func (a *FilesArtifact) FilePath() string {
 	safe := strings.ReplaceAll(strings.TrimPrefix(a.RemotePath, "/"), "/", "-")
 	return "files/" + safe + ".tar.zst.age"
@@ -80,5 +103,7 @@ func (a *FilesArtifact) FilePath() string {
 
 func (a *FilesArtifact) Argv() []string {
 	parent, base := path.Dir(a.RemotePath), path.Base(a.RemotePath)
-	return []string{"tar", "-C", parent, "-cf", "-", base}
+	// "--" ends the options: a folder named like --checkpoint-action=...
+	// stays a name instead of becoming a tar option.
+	return []string{"tar", "-C", parent, "-cf", "-", "--", base}
 }

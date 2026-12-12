@@ -111,7 +111,7 @@ func (c *Config) Validate() error {
 		return errors.New("encryption.recipient is required (bunker keygen --public on your laptop)")
 	}
 	if _, err := agekey.ParseRecipient(c.Encryption.Recipient); err != nil {
-		return fmt.Errorf("encryption.recipient %q is not an age public key (age1...): %w", c.Encryption.Recipient, err)
+		return fmt.Errorf("encryption.recipient: %w", err)
 	}
 	if c.Storage.Dir != "" {
 		return errors.New("storage.dir is not allowed: an agent stores in S3 only")
@@ -128,7 +128,10 @@ func (c *Config) Validate() error {
 	if err := c.validatePostgres(); err != nil {
 		return err
 	}
-	return c.validatePaths()
+	if err := c.validatePaths(); err != nil {
+		return err
+	}
+	return backup.CheckArtifacts(c.Artifacts())
 }
 
 func (c *Config) validatePostgres() error {
@@ -138,21 +141,11 @@ func (c *Config) validatePostgres() error {
 		if t.Host != "" {
 			where += " (" + t.Host + ")"
 		}
-		if t.Port < 0 || t.Port > 65535 {
-			return fmt.Errorf("%s: port out of range: %d", where, t.Port)
+		if err := config.CheckPort(where, t.Port); err != nil {
+			return err
 		}
-		if len(t.DBs) == 0 {
-			return fmt.Errorf("%s: dbs is required", where)
-		}
-		seen := map[string]bool{}
-		for _, db := range t.DBs {
-			if db == "" || strings.ContainsAny(db, "/\\") || db == "." || db == ".." || strings.TrimSpace(db) != db {
-				return fmt.Errorf("%s: invalid database name %q", where, db)
-			}
-			if seen[db] {
-				return fmt.Errorf("%s: database %q is listed twice", where, db)
-			}
-			seen[db] = true
+		if err := config.CheckDatabases(where, t.DBs); err != nil {
+			return err
 		}
 		f := t.Folder()
 		if prev, ok := folders[f]; ok {
@@ -164,20 +157,11 @@ func (c *Config) validatePostgres() error {
 }
 
 func (c *Config) validatePaths() error {
-	seen := map[string]bool{}
-	for _, p := range c.Backup.Paths {
-		if !path.IsAbs(p) {
-			return fmt.Errorf("backup.paths: %q must be an absolute path", p)
-		}
-		clean := path.Clean(p)
-		if clean == "/" {
-			return errors.New("backup.paths: refusing to archive / (list the folders you need)")
-		}
-		if seen[clean] {
-			return fmt.Errorf("backup.paths: %q is listed twice", p)
-		}
-		seen[clean] = true
+	paths, err := config.CleanPaths("backup.paths", c.Backup.Paths)
+	if err != nil {
+		return err
 	}
+	c.Backup.Paths = paths
 	return nil
 }
 

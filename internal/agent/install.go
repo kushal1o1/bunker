@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -50,6 +51,18 @@ type SystemdOptions struct {
 	At     string // daily time, HH:MM
 }
 
+// plainPath is what a path written into a systemd unit or a cron line may
+// hold. The cron line runs in a root shell, so anything outside this set,
+// like ; $ or a backtick, could run a command.
+var plainPath = regexp.MustCompile(`^/[A-Za-z0-9._/-]+$`)
+
+func checkUnitPath(flag, p string) error {
+	if !plainPath.MatchString(p) {
+		return fmt.Errorf("%s%q: needs an absolute path of letters, digits and . _ - / only", flag, p)
+	}
+	return nil
+}
+
 // InstallSystemd writes the service and timer and enables the timer.
 func (in *Installer) InstallSystemd(o SystemdOptions) error {
 	hour, minute, err := ParseAt(o.At)
@@ -57,8 +70,8 @@ func (in *Installer) InstallSystemd(o SystemdOptions) error {
 		return err
 	}
 	for _, p := range []string{o.Config, o.Binary} {
-		if !filepath.IsAbs(p) || strings.ContainsAny(p, " \t\"'\\%") {
-			return fmt.Errorf("%q: needs an absolute path without spaces, quotes or %%", p)
+		if err := checkUnitPath("", p); err != nil {
+			return err
 		}
 	}
 	cfg, err := Load(o.Config)
@@ -136,8 +149,8 @@ func (in *Installer) InstallCron(dir, at string) error {
 	if err != nil {
 		return err
 	}
-	if !filepath.IsAbs(dir) || strings.ContainsAny(dir, " \t\"'\\%") {
-		return fmt.Errorf("--docker %q: needs an absolute path without spaces, quotes or %%", dir)
+	if err := checkUnitPath("--docker ", dir); err != nil {
+		return err
 	}
 	if _, err := os.Stat(filepath.Join(dir, "docker-compose.yml")); err != nil {
 		return fmt.Errorf("--docker %s: no docker-compose.yml there (copy examples/agent/docker/ first)", dir)
