@@ -43,6 +43,7 @@ nav:
   - Configuration: configuration.md
   - Retention: retention.md
   - Agent mode: agent.md
+  - Notifications: notifications.md
   - Commands: COMMANDS.md
   - Roadmap: roadmap.md
 

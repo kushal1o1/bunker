@@ -606,7 +606,9 @@ bunker status
 bunker status web-01 db-02
 ```
 
-No flags.
+| Flag | Default | Meaning |
+|---|---|---|
+| `--notify` | `false` | send a message when a server's state changes; see [notifications](notifications.md) |
 
 ```
 SERVER  MODE   LAST SNAPSHOT        AGE       SIZE       LAST RUN
@@ -627,6 +629,8 @@ Notes:
   [configuration](configuration.md#status).
 - `no report yet` means the agent has not finished a run.
 - Pull servers show `-` under `LAST RUN`: the snapshot age says it all.
+- With `--notify`, a failed send is only a warning: the exit code stays the
+  same.
 
 ---
 
@@ -692,6 +696,7 @@ Checking /etc/bunker/agent.yaml (agent web-01)
   WARN  pgpass    /run/secrets/pgpass is readable by others (0644): pg_dump ignores it; chmod 600 /run/secrets/pgpass
   OK    path      /data/shop/uploads (1203 file(s))
   OK    s3        uploaded s3://my-bunker/prod/web-01/check.json
+  OK    notify    test message sent to telegram
 
 Error: 1 check(s) failed
 ```
@@ -705,6 +710,7 @@ Error: 1 check(s) failed
 | pgpass | when `PGPASSFILE` or `~/.pgpass` is used: warns if others can read it, since `pg_dump` then ignores it |
 | path | every file under the path can be read |
 | s3 | uploads `<name>/check.json`, proving the upload key works |
+| notify | when `BUNKER_NOTIFY_URL` is set: sends a test message. A problem is a warning, never a failure |
 
 Notes:
 
