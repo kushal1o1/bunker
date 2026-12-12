@@ -45,11 +45,19 @@ pg_dump exit 1: connection to server at "shop-postgres" failed
 
 ## From bunker status
 
-On a machine that is always on, run status from cron:
+On a machine that is always on, run status from cron. Cron does not read
+your shell's environment, so set the URL at the top of the crontab
+(`crontab -e`), together with the S3 keys status needs:
 
 ```bash
+BUNKER_NOTIFY_URL=https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>
+AWS_ACCESS_KEY_ID=...
+AWS_SECRET_ACCESS_KEY=...
 0 * * * *  bunker -c /etc/bunker/bunker.yaml status --notify
 ```
+
+The crontab then holds secrets: keep it to your own user, and use S3 keys
+that can only read.
 
 ```
 bunker: 2 server(s) need attention
@@ -65,7 +73,7 @@ stopped running, which the agent itself cannot report.
 
 - It holds the bot token: anyone with it can post to your chat and read
   messages sent to the bot.
-- Set it only in the environment (`agent.env`, or the cron line), never in
+- Set it only in the environment (`agent.env`, or the crontab), never in
   `bunker.yaml` or `agent.yaml`. bunker never prints it, not even in errors.
 - If a server holding it is compromised, revoke the token in @BotFather
   (`/revoke`) and put the new one in the URL.
