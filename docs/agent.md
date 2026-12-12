@@ -124,10 +124,11 @@ Ready-made files: [`examples/agent/host/`](https://github.com/kushal1o1/bunker/t
     GRANT pg_read_all_data TO bunker;   -- Postgres 14+
     ```
 
-3. Install the binary. Agent mode needs `v0.5.0` or later:
+3. Install the binary. Agent mode needs `v0.5.0` or later, notifications
+   `v0.7.0`:
 
     ```bash
-    VERSION=v0.5.0
+    VERSION=v0.7.0
     FILE=bunker-linux-amd64    # or bunker-linux-arm64 (uname -m prints aarch64)
     curl -LO https://github.com/kushal1o1/bunker/releases/download/$VERSION/$FILE
     curl -LO https://github.com/kushal1o1/bunker/releases/download/$VERSION/checksums.txt
@@ -299,7 +300,7 @@ One agent container per server covers every project on it. Ready-made files:
    these steps use `/opt/bunker-agent`):
 
     ```bash
-    VERSION=v0.5.0
+    VERSION=v0.7.0
     BASE=https://raw.githubusercontent.com/kushal1o1/bunker/$VERSION/examples/agent/docker
     sudo mkdir -p /opt/bunker-agent && sudo chown $USER /opt/bunker-agent
     cd /opt/bunker-agent
@@ -325,7 +326,7 @@ One agent container per server covers every project on it. Ready-made files:
 
         services:
           bunker-agent:
-            image: ghcr.io/kushal1o1/bunker:v0.5.0
+            image: ghcr.io/kushal1o1/bunker:v0.7.0
             command: agent run
             env_file: agent.env                # read by compose on the host, not by the container
             environment:

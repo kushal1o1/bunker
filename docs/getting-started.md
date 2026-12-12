@@ -65,10 +65,10 @@ go install github.com/kushal1o1/bunker/cmd/bunker@latest
 ```
 
 `@latest` installs the newest stable release and skips pre-releases such as
-`v0.2.0-dev`. To get a specific version, name it:
+`v0.7.0-dev.4`. To get a specific version, name it:
 
 ```bash
-go install github.com/kushal1o1/bunker/cmd/bunker@v0.2.0-dev
+go install github.com/kushal1o1/bunker/cmd/bunker@v0.7.0
 ```
 
 ### From source
@@ -86,7 +86,7 @@ bunker version
 ```
 
 ```
-bunker v0.2.0-dev
+bunker v0.7.0
 ```
 
 If the shell says `command not found`, `/usr/local/bin` (or `$(go env GOPATH)/bin`
