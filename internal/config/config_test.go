@@ -422,3 +422,62 @@ servers:
 		t.Errorf("agent with host: err = %v", err)
 	}
 }
+
+// bunker.yaml checks its targets with the same rules as agent.yaml.
+// Regression test: all of these used to load, and failed only on the
+// server or not at all.
+func TestLoadRejectsBadTargets(t *testing.T) {
+	const valid = `
+servers:
+  web:
+    host: 203.0.113.10
+    backup:
+      postgres:
+        dbs: [shop]
+      paths: [/srv/shop/uploads]
+`
+	cases := []struct{ name, from, to, want string }{
+		{"no dbs", "dbs: [shop]", "dbs: []", "dbs is required"},
+		{"db with slash", "dbs: [shop]", "dbs: [a/../../x]", "invalid database name"},
+		{"db twice", "dbs: [shop]", "dbs: [shop, shop]", "listed twice"},
+		{"bad port", "dbs: [shop]", "dbs: [shop]\n        port: 99999", "port out of range"},
+		{"relative path", "[/srv/shop/uploads]", "[srv/shop]", "absolute path"},
+		{"root path", "[/srv/shop/uploads]", "[/]", "refusing to archive /"},
+		{"path twice", "[/srv/shop/uploads]", "[/srv/shop/uploads, /srv/shop/uploads/]", "listed twice"},
+		{"bad server name", "  web:", "  ../evil:", "plain name"},
+		{"negative retention", "servers:", "retention:\n  daily: -5\nservers:", "0 or more"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if !strings.Contains(valid, tc.from) {
+				t.Fatalf("test setup: %q not in config", tc.from)
+			}
+			_, err := Load(writeTemp(t, "bunker.yaml", strings.Replace(valid, tc.from, tc.to, 1)))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want it to contain %q", err, tc.want)
+			}
+		})
+	}
+	if _, err := Load(writeTemp(t, "bunker.yaml", valid)); err != nil {
+		t.Fatalf("valid config: %v", err)
+	}
+}
+
+// A trailing slash used to reach the server as "tar -C /srv/data data/",
+// which fails there. Paths are archived cleaned.
+func TestLoadCleansPaths(t *testing.T) {
+	cfg, err := Load(writeTemp(t, "bunker.yaml", `
+servers:
+  web:
+    host: 203.0.113.10
+    backup:
+      paths: [/srv/data/, /srv//logs]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := cfg.Servers["web"].Backup.Paths
+	if len(got) != 2 || got[0] != "/srv/data" || got[1] != "/srv/logs" {
+		t.Errorf("paths = %q, want [/srv/data /srv/logs]", got)
+	}
+}
