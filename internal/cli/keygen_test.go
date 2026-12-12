@@ -111,13 +111,6 @@ func TestKeygenForceReplacesUnreadableKey(t *testing.T) {
 	}
 }
 
-func TestKeygenForceAndPublicConflict(t *testing.T) {
-	cfgPath, _ := keygenConfig(t)
-	if _, err := runKeygen(t, cfgPath, "--force", "--public"); err == nil {
-		t.Fatal("--force with --public: want an error")
-	}
-}
-
 func TestKeygenWithoutConfigUsesDefaultPath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

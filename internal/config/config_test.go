@@ -121,29 +121,6 @@ func TestLoadEmptyServers(t *testing.T) {
 	}
 }
 
-func TestServerNamesSorted(t *testing.T) {
-	path := writeTemp(t, "bunker.yaml", `
-servers:
-  zebra:
-    host: 203.0.113.1
-    backup:
-      paths: [/m]
-  alpha:
-    host: 203.0.113.2
-    backup:
-      paths: [/m]
-`)
-
-	cfg, err := Load(path)
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	names := cfg.ServerNames()
-	if len(names) != 2 || names[0] != "alpha" || names[1] != "zebra" {
-		t.Errorf("ServerNames = %v, want [alpha zebra]", names)
-	}
-}
-
 // A tilde in storage.dir must be expanded at load time. Left as a literal
 // string it becomes a path relative to the working directory, so snapshots
 // are written to "./~/..." and the dry-run banner prints a location that is

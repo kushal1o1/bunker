@@ -85,10 +85,11 @@ func TestApplyNewestOfDayWins(t *testing.T) {
 	}
 }
 
-// A long gap in backups must not prune the last good days.
+// A long gap in backups must not prune the last good days: daily 3 keeps the
+// newest 3 days that have a snapshot, not the last 3 calendar days.
 func TestApplyCountsSnapshotDaysNotCalendarDays(t *testing.T) {
-	ds := Apply(Policy{Daily: 3}, items("2026-01-03 09:00", "2026-01-02 09:00", "2026-01-01 09:00", "2025-12-31 09:00"))
-	if got, want := kept(ds), []string{"2026-01-03 09:00", "2026-01-02 09:00", "2026-01-01 09:00"}; !reflect.DeepEqual(got, want) {
+	ds := Apply(Policy{Daily: 3}, items("2026-01-20 09:00", "2026-01-03 09:00", "2026-01-02 09:00", "2026-01-01 09:00"))
+	if got, want := kept(ds), []string{"2026-01-20 09:00", "2026-01-03 09:00", "2026-01-02 09:00"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("kept = %v, want %v", got, want)
 	}
 }
@@ -110,10 +111,11 @@ func TestApplyEmpty(t *testing.T) {
 }
 
 // ISO weeks run Monday to Sunday and cross year boundaries: Mon 2025-12-29
-// and Sun 2026-01-04 are both in 2026-W01.
+// and Sun 2026-01-04 are both in 2026-W01, Sun 2025-12-28 is in 2025-W52.
+// Weekly 2 keeps one of each, so 2025-12-29 must not count as its own week.
 func TestApplyISOWeekAcrossYear(t *testing.T) {
-	ds := Apply(Policy{Weekly: 1}, items("2026-01-04 09:00", "2025-12-29 09:00"))
-	if got, want := kept(ds), []string{"2026-01-04 09:00"}; !reflect.DeepEqual(got, want) {
+	ds := Apply(Policy{Weekly: 2}, items("2026-01-04 09:00", "2025-12-29 09:00", "2025-12-28 09:00"))
+	if got, want := kept(ds), []string{"2026-01-04 09:00", "2025-12-28 09:00"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("kept = %v, want %v", got, want)
 	}
 }
