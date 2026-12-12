@@ -2,7 +2,9 @@ package sshx
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/pem"
@@ -464,4 +466,64 @@ func TestCancelDuringStream(t *testing.T) {
 	if took > 3*time.Second {
 		t.Errorf("took %s after cancel at 200ms", took)
 	}
+}
+
+// A server with Ed25519 and ECDSA host keys must be accepted when known_hosts
+// lists only its Ed25519 key, the one `ssh host` saves by default. Regression
+// test: the client offered ECDSA first and failed with "key mismatch".
+func TestConnectUsesKeyTypeFromKnownHosts(t *testing.T) {
+	edSigner, _, err := generateKey()
+	if err != nil {
+		t.Fatalf("generate host key: %v", err)
+	}
+	ecPriv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate ecdsa key: %v", err)
+	}
+	ecSigner, err := ssh.NewSignerFromKey(ecPriv)
+	if err != nil {
+		t.Fatalf("ecdsa signer: %v", err)
+	}
+
+	srv := &ssh.ServerConfig{
+		PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) {
+			return &ssh.Permissions{}, nil
+		},
+	}
+	srv.AddHostKey(edSigner)
+	srv.AddHostKey(ecSigner)
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go serveReply(ln, srv, reply{})
+
+	_, clientPriv, err := generateKey()
+	if err != nil {
+		t.Fatalf("generate client key: %v", err)
+	}
+	kb, err := ssh.MarshalPrivateKey(clientPriv, "")
+	if err != nil {
+		t.Fatalf("marshal client key: %v", err)
+	}
+	keyPath := filepath.Join(t.TempDir(), "id_ed25519")
+	if err := os.WriteFile(keyPath, encodePEM(kb), 0o600); err != nil {
+		t.Fatalf("write client key: %v", err)
+	}
+	knownHosts := filepath.Join(t.TempDir(), "known_hosts")
+	writeKnownHost(t, knownHosts, ln.Addr().String(), edSigner.PublicKey())
+
+	c, err := Connect(context.Background(), Config{
+		Host:       "127.0.0.1",
+		Port:       ln.Addr().(*net.TCPAddr).Port,
+		User:       "bunker",
+		KeyPath:    keyPath,
+		KnownHosts: knownHosts,
+	})
+	if err != nil {
+		t.Fatalf("known_hosts holds the server's real Ed25519 key, but connect failed: %v", err)
+	}
+	c.Close()
 }
