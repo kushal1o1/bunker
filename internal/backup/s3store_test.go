@@ -454,3 +454,46 @@ func TestS3ListOneRequestPerSnapshot(t *testing.T) {
 		t.Errorf("requests = %v, want 1 LIST, %d manifest GETs and no HEAD", counter.n, len(ids))
 	}
 }
+
+// orderTransport records the requests that delete objects, in order.
+type orderTransport struct {
+	next http.RoundTripper
+	mu   sync.Mutex
+	seen []string
+}
+
+func (o *orderTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Method == http.MethodDelete || (r.Method == http.MethodPost && r.URL.Query().Has("delete")) {
+		o.mu.Lock()
+		o.seen = append(o.seen, r.Method+" "+r.URL.Path)
+		o.mu.Unlock()
+	}
+	return o.next.RoundTrip(r)
+}
+
+// On S3 too the manifest is deleted on its own, before the artifacts, so a
+// delete cut short never leaves a snapshot that looks complete.
+func TestS3DeleteRemovesManifestFirst(t *testing.T) {
+	f := startFakeS3(t)
+	cfg := s3Config(t, stdResponder, f, false)
+	ctx := context.Background()
+	res, err := f.runner(t, cfg).Run(ctx, "vps-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	order := &orderTransport{next: f.transport}
+	st, err := backup.NewS3StoreForTest(*cfg.Storage.S3, order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Delete(ctx, "vps-01", res.Snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if len(order.seen) < 2 || !strings.HasPrefix(order.seen[0], "DELETE ") || !strings.HasSuffix(order.seen[0], "/"+backup.ManifestName) {
+		t.Fatalf("delete requests = %v, want the manifest deleted alone first", order.seen)
+	}
+	if snaps, err := st.List(ctx, "vps-01"); err != nil || len(snaps) != 0 {
+		t.Fatalf("after delete, List = %+v, %v; want nothing left", snaps, err)
+	}
+}

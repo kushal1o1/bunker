@@ -335,7 +335,35 @@ func (s *S3Store) Delete(ctx context.Context, server, snapshot string) error {
 		return err
 	}
 	prefix := s.snapshotPrefix(server, snapshot)
-	objects := s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: prefix, Recursive: true})
+	// The manifest goes first: if the rest fails, what is left has no
+	// manifest and never looks complete. Removing a missing key succeeds.
+	if err := s.client.RemoveObject(ctx, s.bucket, prefix+ManifestName, minio.RemoveObjectOptions{}); err != nil {
+		return fmt.Errorf("delete s3://%s/%s: %w", s.bucket, prefix+ManifestName, err)
+	}
+
+	// A listing error arrives as an object with Err set; RemoveObjects would
+	// take it for a key, so it is kept back and reported instead.
+	listed := s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: prefix, Recursive: true})
+	objects := make(chan minio.ObjectInfo)
+	var listErr error
+	forwarded := make(chan struct{})
+	go func() {
+		defer close(forwarded)
+		defer close(objects)
+		for obj := range listed {
+			if obj.Err != nil {
+				if listErr == nil {
+					listErr = fmt.Errorf("s3 list %s: %w", prefix, obj.Err)
+				}
+				continue
+			}
+			select {
+			case objects <- obj:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
 	var first error
 	// Drain the whole channel: returning early would leave minio-go's
 	// sender goroutine blocked.
@@ -343,6 +371,10 @@ func (s *S3Store) Delete(ctx context.Context, server, snapshot string) error {
 		if first == nil {
 			first = fmt.Errorf("delete s3://%s/%s: %w", s.bucket, rerr.ObjectName, rerr.Err)
 		}
+	}
+	<-forwarded
+	if first == nil {
+		first = listErr
 	}
 	return first
 }

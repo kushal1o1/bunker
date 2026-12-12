@@ -117,7 +117,13 @@ func DeleteSnapshot(storageDir, server, snapshot string) error {
 	if server == "" || server != filepath.Base(server) || server == "." || server == ".." {
 		return fmt.Errorf("refusing to delete from server %q: not a plain name", server)
 	}
-	if err := os.RemoveAll(SnapshotDir(storageDir, server, snapshot)); err != nil {
+	dir := SnapshotDir(storageDir, server, snapshot)
+	// The manifest goes first: if the rest fails, what is left has no
+	// manifest and never looks complete.
+	if err := os.Remove(ManifestPath(dir)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("delete %s/%s: %w", server, snapshot, err)
+	}
+	if err := os.RemoveAll(dir); err != nil {
 		return fmt.Errorf("delete %s/%s: %w", server, snapshot, err)
 	}
 	return nil
