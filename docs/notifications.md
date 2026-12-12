@@ -1,9 +1,5 @@
 # Notifications
 
-!!! note "Pre-release"
-    Notifications are new in v0.7.0, available in pre-releases for testing
-    (from `v0.7.0-dev.4`).
-
 bunker can send a Telegram message when a backup fails or stops. It is
 optional: without `BUNKER_NOTIFY_URL` nothing is sent, and a failed send never
 fails a backup or changes an exit code.

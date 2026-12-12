@@ -136,10 +136,6 @@ Notes:
 
 ## config check
 
-!!! note "Pre-release"
-    `config check` is new in v0.7.0, available in pre-releases for testing
-    (from `v0.7.0-dev.3`).
-
 Check a config file before using it, without connecting anywhere.
 
 ```bash
@@ -416,11 +412,6 @@ Notes:
 ---
 
 ## backup restore
-
-!!! note "Pre-release"
-    `backup restore` is new in v0.7.0, available in pre-releases for
-    testing (`--stdout` from `v0.7.0-dev.2`). It is not in v0.6.0. Feedback
-    is welcome in the [issue](https://github.com/kushal1o1/bunker/issues/24).
 
 Get the data back from a snapshot as plain files.
 
