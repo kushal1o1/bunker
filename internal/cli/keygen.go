@@ -1,12 +1,15 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 
 	"github.com/kushal1o1/bunker/internal/agekey"
 	"github.com/kushal1o1/bunker/internal/backup"
+	"github.com/kushal1o1/bunker/internal/config"
 	"github.com/kushal1o1/bunker/internal/pathexp"
 	"github.com/spf13/cobra"
 )
@@ -18,7 +21,8 @@ func newKeygenCmd() *cobra.Command {
 		Short: "generate an age encryption identity",
 		Long: `Create the post-quantum age keypair that encrypts every backup, at
 encryption.identity from bunker.yaml (0600). Refuses to overwrite an
-existing identity.
+existing identity. Without a bunker.yaml it uses the default path,
+~/.config/bunker/key.txt, so the key can be made before the config.
 
 --rotate adds a new post-quantum key at the top of the file and keeps the
 older keys below it: new backups use the new key, and older snapshots still
@@ -41,11 +45,10 @@ becomes undecryptable.`,
   bunker keygen --force`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := loadConfig()
+			path, err := keygenPath(cmd)
 			if err != nil {
 				return err
 			}
-			path := pathexp.Expand(cfg.Encryption.Identity)
 			out := cmd.OutOrStdout()
 			switch {
 			case public:
@@ -84,6 +87,22 @@ becomes undecryptable.`,
 	cmd.Flags().BoolVar(&rotate, "rotate", false, "add a new post-quantum key, keeping the older keys")
 	cmd.MarkFlagsMutuallyExclusive("force", "public", "rotate")
 	return cmd
+}
+
+// keygenPath is encryption.identity from the config. When there is no config
+// file and -c was not given, it is the default path instead, with a note on
+// stderr: the key is usually made before bunker.yaml is written.
+func keygenPath(cmd *cobra.Command) (string, error) {
+	cfg, err := loadConfig()
+	if err == nil {
+		return pathexp.Expand(cfg.Encryption.Identity), nil
+	}
+	if f := cmd.Flag("config"); f != nil && !f.Changed && errors.Is(err, fs.ErrNotExist) {
+		path := pathexp.Expand(config.DefaultIdentity)
+		fmt.Fprintf(cmd.ErrOrStderr(), "no %s here, using the default key path\n", configPath)
+		return path, nil
+	}
+	return "", err
 }
 
 // forceGenerate replaces the identity at path, or creates it if there is
