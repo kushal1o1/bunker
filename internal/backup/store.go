@@ -96,6 +96,21 @@ type LocalStore struct {
 func (l *LocalStore) Name() string  { return "local" }
 func (l *LocalStore) Where() string { return l.Dir }
 
+// Reserve creates the snapshot folder, failing with fs.ErrExist if it is
+// already there: two runs can never share one snapshot.
+func (l *LocalStore) Reserve(_ context.Context, server, snapshot string) error {
+	if err := checkNames(server, snapshot); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(l.Dir, server), 0o755); err != nil {
+		return fmt.Errorf("create dir: %w", err)
+	}
+	if err := os.Mkdir(SnapshotDir(l.Dir, server, snapshot), 0o755); err != nil {
+		return fmt.Errorf("reserve snapshot %s/%s: %w", server, snapshot, err)
+	}
+	return nil
+}
+
 func (l *LocalStore) Create(_ context.Context, server, snapshot, file string) (ArtifactWriter, error) {
 	full := filepath.Join(SnapshotDir(l.Dir, server, snapshot), file)
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
@@ -186,6 +201,45 @@ func checkServer(server string) error {
 // cleanup deletes a partial snapshot after a failure. It runs even when ctx
 // was cancelled (Ctrl-C is the usual reason we are cleaning up), with its own
 // short deadline so a dead remote cannot hang the exit.
+// reserver is a store that can claim a snapshot ID atomically.
+type reserver interface {
+	Reserve(ctx context.Context, server, snapshot string) error
+}
+
+// reserveSnapshot picks the snapshot ID for a run starting at now. IDs have
+// one-second resolution, so a second run in the same second (overlapping
+// cron, a manual run) would otherwise share the first one's folder, and its
+// cleanup on failure would delete the first one's snapshot. A taken ID moves
+// to the next second. A local folder is claimed atomically; S3 has no
+// create-if-missing, so its existing IDs are checked instead.
+func reserveSnapshot(ctx context.Context, st Store, server string, now time.Time) (string, error) {
+	var taken map[string]bool
+	if _, ok := st.(reserver); !ok {
+		ids, err := st.SnapshotIDs(ctx, server)
+		if err != nil {
+			return "", err
+		}
+		taken = make(map[string]bool, len(ids))
+		for _, id := range ids {
+			taken[id] = true
+		}
+	}
+	for i := 0; i < 10; i++ {
+		id := NewSnapshotID(now.Add(time.Duration(i) * time.Second))
+		if r, ok := st.(reserver); ok {
+			err := r.Reserve(ctx, server, id)
+			if errors.Is(err, fs.ErrExist) {
+				continue
+			}
+			return id, err
+		}
+		if !taken[id] {
+			return id, nil
+		}
+	}
+	return "", fmt.Errorf("%s: no free snapshot id near %s: another run keeps starting", server, NewSnapshotID(now))
+}
+
 func cleanup(ctx context.Context, st Store, server, snapshot string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()

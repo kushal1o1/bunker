@@ -146,7 +146,10 @@ func TakeSnapshot(ctx context.Context, ex execx.Executor, store Store, server st
 		return nil, fmt.Errorf("%s: %w", server, err)
 	}
 	now := time.Now().UTC()
-	snapshot := NewSnapshotID(now)
+	snapshot, err := reserveSnapshot(ctx, store, server, now)
+	if err != nil {
+		return nil, err
+	}
 	fail := func(err error) (*Manifest, error) {
 		cleanup(ctx, store, server, snapshot)
 		return nil, err
