@@ -18,6 +18,7 @@ import (
 	"github.com/kushal1o1/bunker/internal/agekey"
 	"github.com/kushal1o1/bunker/internal/backup"
 	"github.com/kushal1o1/bunker/internal/execx"
+	"github.com/kushal1o1/bunker/internal/notify"
 )
 
 // Level is how bad one check result is. Only Fail makes `agent check` exit 1.
@@ -56,6 +57,10 @@ type Checker struct {
 	Files   ServerFiles
 	Where   string // the S3 location, for messages
 	Version string
+	// Notify gets a test message; nil means notifications are off.
+	// NotifyErr is why BUNKER_NOTIFY_URL could not be used.
+	Notify    notify.Sender
+	NotifyErr error
 }
 
 // Run returns one result per check, in a fixed order.
@@ -83,7 +88,7 @@ func (c *Checker) Run(ctx context.Context) []CheckResult {
 		out = append(out, checkPath(p))
 	}
 	out = append(out, c.checkS3(ctx))
-	return out
+	return append(out, c.checkNotify(ctx))
 }
 
 func checkUser() CheckResult {

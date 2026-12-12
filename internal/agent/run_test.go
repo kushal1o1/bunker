@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -108,10 +109,14 @@ func TestRunOnceThenVerifyOnLaptop(t *testing.T) {
 	status := &memStatus{}
 	var log bytes.Buffer
 
-	r := &agent.Runner{Cfg: cfg, Store: store, Status: status, Exec: execx.Local{}, Log: &log, Version: "v0.5.0-test"}
+	sender := &fakeSender{}
+	r := &agent.Runner{Cfg: cfg, Store: store, Status: status, Exec: execx.Local{}, Log: &log, Version: "v0.5.0-test", Notify: sender}
 	st, err := r.RunOnce(t.Context())
 	if err != nil {
 		t.Fatalf("RunOnce: %v\n%s", err, log.String())
+	}
+	if len(sender.sent) != 0 {
+		t.Errorf("a successful run sent %q", sender.sent)
 	}
 
 	man, err := store.Manifest(t.Context(), "web-01", st.Snapshot)
@@ -194,10 +199,19 @@ func TestRunOnceFailureLeavesNoSnapshotAndRecordsStatus(t *testing.T) {
 	status := &memStatus{}
 	var log bytes.Buffer
 
-	r := &agent.Runner{Cfg: cfg, Store: store, Status: status, Exec: execx.Local{}, Log: &log}
+	// The send fails too: that must not change the run's own result.
+	sender := &fakeSender{err: errors.New("notify: telegram: HTTP 401: Unauthorized")}
+	r := &agent.Runner{Cfg: cfg, Store: store, Status: status, Exec: execx.Local{}, Log: &log, Notify: sender}
 	_, err := r.RunOnce(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "connection to server failed") {
 		t.Fatalf("err = %v, want pg_dump's stderr", err)
+	}
+	if len(sender.sent) != 1 || !strings.Contains(sender.sent[0], "backup of web-01 failed") ||
+		!strings.Contains(sender.sent[0], "connection to server failed") {
+		t.Errorf("sent = %q, want one failure message with the reason", sender.sent)
+	}
+	if !strings.Contains(log.String(), "Unauthorized") {
+		t.Errorf("failed send not logged:\n%s", log.String())
 	}
 	snaps, err := store.List(t.Context(), "web-01")
 	if err != nil {
@@ -229,4 +243,17 @@ func TestRunOnceCancelledRecordsStatus(t *testing.T) {
 	if got := status.get(t, "web-01"); got.OK || got.Error == "" {
 		t.Errorf("status = %+v, want a failed run even after cancel", got)
 	}
+}
+
+// fakeSender records messages instead of sending them.
+type fakeSender struct {
+	sent []string
+	err  error
+}
+
+func (f *fakeSender) Name() string { return "fake" }
+
+func (f *fakeSender) Send(_ context.Context, text string) error {
+	f.sent = append(f.sent, text)
+	return f.err
 }
