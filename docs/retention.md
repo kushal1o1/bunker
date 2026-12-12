@@ -32,6 +32,8 @@ Snapshots are walked from newest to oldest:
 A snapshot is kept if **any** rule keeps it. Everything else is deleted. When
 a day has several snapshots, the newest one is the one kept.
 
+![Timeline of the worked example below. The last 7 days are kept by daily, Oct 4 and Sep 20 by weekly, and Aug 15, Jul 1 and Jan 10 by monthly. The other snapshots, including an older one on Oct 17, are deleted with --yes.](assets/images/retention.webp)
+
 ## Worked example
 
 Today is Saturday, October 17. There is a snapshot every day in October (two
@@ -71,9 +73,18 @@ always keeps your last 7 good days.
 - **Preview by default.** Without `--yes` nothing is removed; you get the table
   and a total of what would be freed.
 - **The newest snapshot is always kept**, whatever the policy says.
-- **Only complete snapshots take part.** Folders shown as `no manifest` or
-  `bad manifest` in `bunker backup list` are listed as `skip` and never
-  deleted. Look at them and remove them by hand if they are junk.
+- **Only complete snapshots take part in the policy.** The others are handled
+  on their own:
+    - **No manifest, more than a day old:** a run that never finished (a
+      crash, or an agent that cannot delete its own leftovers). It is deleted
+      with `--yes`.
+    - **No manifest, less than a day old:** it may still be running, so it is
+      shown as `skip`.
+    - **Corrupt manifest:** shown as `skip` and never deleted, so you can look
+      at it first.
+- **Local and S3 together.** With both, each snapshot is decided once and
+  deleted from both places. Servers in [agent mode](agent.md) are pruned in
+  S3.
 - **Only configured servers.** Folders in storage that are not a server in
   `bunker.yaml` are never touched.
 - Dates are in UTC, the same as snapshot names.
@@ -90,7 +101,6 @@ my-vps: keep 4, delete 1
   2026-10-16T09-00-00  42.0 MB  keep    daily 2
   2026-10-08T13-32-59  41.0 MB  keep    daily 3, weekly 2
   2026-09-29T17-01-50  40.0 MB  keep    daily 4, weekly 3, monthly 2
-  2026-09-20T10-00-00  -       skip    no manifest
 
 Preview only: 1 snapshot(s), 42.0 MB would be deleted. Nothing was removed.
 
@@ -106,3 +116,6 @@ it from the same cron job or timer, after the backup:
 ```bash
 bunker backup run --all && bunker retention apply --yes
 ```
+
+For the full cron line, see
+[Getting Started](getting-started.md#8-next-steps).

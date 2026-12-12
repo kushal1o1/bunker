@@ -47,7 +47,7 @@ hints off with `--no-hints` or by setting `BUNKER_NO_HINTS=1`.
 | [`bunker retention apply [server...]`](#retention-apply) | preview, or with `--yes` delete, snapshots the retention policy drops |
 | [`bunker storage sync [server...]`](#storage-sync) | upload local snapshots that are missing from S3 |
 | [`bunker status [server...]`](#status) | each server's latest snapshot and its agent's last run |
-| [`bunker agent run`](#agent-run) | on a server: back it up and push to S3 (agent mode, in development) |
+| [`bunker agent run`](#agent-run) | on a server: back it up and push to S3 |
 | [`bunker agent check`](#agent-check) | on a server: confirm the agent can reach every database, path and S3 |
 | [`bunker agent install`](#agent-install) | on a server: schedule the agent with a systemd timer or cron |
 | [`bunker agent uninstall`](#agent-uninstall) | on a server: remove that schedule |
@@ -67,7 +67,7 @@ bunker version
 No flags.
 
 ```
-bunker 0.2.0-dev
+bunker v0.7.0
 ```
 
 ---
@@ -124,13 +124,14 @@ Notes:
   newest one, and `backup verify` picks the key each snapshot was made with.
   See [Post-quantum keys](configuration.md#post-quantum-keys) to switch from a
   classic key.
-- The identity is written to `encryption.identity` from `bunker.yaml` with
-  mode `0600`, inside a `0700` directory.
 - Without `--force`, an existing identity is never overwritten. `--force`
   also replaces a key file that cannot be read.
 - **`--force` makes every existing snapshot undecryptable.** The private key is
   not stored anywhere else. Use `--rotate` to change keys.
-- `keygen` reads the config first, so it needs a valid `bunker.yaml`.
+- `keygen` writes to `encryption.identity` from `bunker.yaml`, with mode
+  `0600` inside a `0700` directory. Without a `bunker.yaml` it uses the default
+  `~/.config/bunker/key.txt`, so the key can be made first. A file named with
+  `-c` must exist.
 
 ---
 
@@ -157,9 +158,9 @@ Checking bunker.yaml (bunker.yaml)
   OK    recipient  encrypts to age1pq1kq7v3xs4j...0wqmhd9l5c (post-quantum)
   OK    storage    /var/backups/bunker exists
   WARN  s3         s3://bunker/: AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are not set in this shell, so S3 commands will fail here
-  FAIL  db-02      ssh key: open /home/me/.ssh/db02: no such file or directory
+  FAIL  db-02      ssh key: open /home/you/.ssh/db02: no such file or directory
   OK    web-01     ssh key bunker_ed25519 readable, 203.0.113.10:22 in known_hosts
-  OK    xcounter   agent server: its agent.yaml on the server says what to back up
+  OK    web-02     agent server: its agent.yaml on the server says what to back up
 
 Error: 1 check(s) failed
 ```
@@ -226,13 +227,13 @@ bunker backup run my-vps --dry-run
 # back up one server
 bunker backup run my-vps
 
-# back up every configured server
+# back up every server (agents back themselves up)
 bunker backup run --all
 ```
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--all` | `false` | back up every configured server |
+| `--all` | `false` | back up every configured server, except those with `agent: true` |
 | `--dry-run` | `false` | print the plan and exit: no SSH, no writes |
 
 Dry run:
@@ -251,7 +252,7 @@ Real run in a terminal: a live table, one row per server, redrawn in place
 (on stderr):
 
 ```
-✓ kaskiserver  done                        2 artifacts  53.0 MB  8.1s
+✓ my-vps       done                        2 artifacts  53.0 MB  8.1s
 ⟳ web-01       files/var/www/shop/media    2/3                   3.2s
 ○ web-02       waiting
 ✗ db-01        failed: ssh: dial tcp 192.0.2.5:22: connection refused  1s
@@ -261,19 +262,19 @@ Real run from cron or a pipe: one line per event (on stdout), prefixed with the
 server, so the log stays readable when servers run in parallel:
 
 ```
-[kaskiserver] connecting 203.0.113.10
+[my-vps] connecting 203.0.113.10
 [web-01] connecting 203.0.113.20
-[kaskiserver] ok postgres/mydb 41.0 MB 6.2s
+[my-vps] ok postgres/mydb 41.0 MB 6.2s
 [db-01] FAILED: ssh: dial tcp 192.0.2.5:22: connection refused
-[kaskiserver] ok files/var/www/my-project/uploads 12.0 MB 1.8s
-[kaskiserver] snapshot 2026-10-17T09-12-03 (53.0 MB) in 8.1s
+[my-vps] ok files/var/www/my-project/uploads 12.0 MB 1.8s
+[my-vps] snapshot 2026-10-17T09-12-03 (53.0 MB) in 8.1s
 ```
 
 Both end with a summary:
 
 ```
 3/4 backed up in 12.3s
-  ✓ kaskiserver  2026-10-17T09-12-03  53.0 MB
+  ✓ my-vps       2026-10-17T09-12-03  53.0 MB
   ✓ web-01       2026-10-17T09-12-04  20.0 MB
   ✓ web-02       2026-10-17T09-12-09  7.0 MB
   ✗ db-01        ssh: dial tcp 192.0.2.5:22: connection refused
@@ -627,10 +628,10 @@ Notes:
 
 ## agent run
 
-Runs on the server itself: back up the databases and paths in `agent.yaml`,
+![](assets/images/agent-cat.webp) Runs on the server itself: back up the databases and paths in `agent.yaml`,
 encrypt with the public key and upload the snapshot to S3. It runs once and
-exits: schedule it with a systemd timer or cron on the server. Agent mode is
-in development; see [Agent mode](agent.md) to set it up.
+exits: schedule it with a systemd timer or cron on the server. See
+[Agent mode](agent.md) to set it up.
 
 ```bash
 # one backup now (config: /etc/bunker/agent.yaml)
@@ -663,14 +664,16 @@ Notes:
 
 ## agent check
 
-Confirms a server is ready for the agent, without taking a backup. Run it as
-the same user, or in the same container, as the agent.
+![](assets/images/agent-cat.webp) Confirms a server is ready for the agent, without taking a backup. Run it as
+the same user, or in the same container, as the agent, so it reads the same
+`agent.env`.
 
 ```bash
-# before the first run
-bunker agent check
+# host agent: as the bunker user, with agent.env
+sudo systemd-run --pipe --wait -p User=bunker \
+  -p EnvironmentFile=/etc/bunker/agent.env /usr/local/bin/bunker agent check
 
-# inside the agent container
+# container agent, in /opt/bunker-agent
 docker compose run --rm bunker-agent agent check
 ```
 
@@ -713,7 +716,7 @@ Notes:
 
 ## agent install
 
-Schedules the agent, and does nothing else: it writes a systemd service and
+![](assets/images/agent-cat.webp) Schedules the agent, and does nothing else: it writes a systemd service and
 timer (host agent) or a cron file (container agent). Users, permissions,
 `agent.yaml` and `agent.env` are yours to set up first; see
 [Agent mode](agent.md).
@@ -772,7 +775,7 @@ Notes:
 
 ## agent uninstall
 
-Undoes `agent install`: disables the timer and removes
+![](assets/images/agent-cat.webp) Undoes `agent install`: disables the timer and removes
 `bunker-agent.service`, `bunker-agent.timer` and `/etc/cron.d/bunker-agent`,
 whichever exist.
 

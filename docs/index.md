@@ -22,7 +22,7 @@ backup can notify you: see [notifications](notifications.md).
 
 ## What you get
 
-- **Backup:** every server in one run, with read-only access, or by an agent on the server
+- **Backup:** every server in one run, with read-only access, or by an agent ![](assets/images/agent-cat.webp) on the server
 - **Storage:** local disk, any S3-compatible bucket, or both
 - **Encryption:** post-quantum, before anything is stored
 - **Verify:** proof each backup opens, not just that it exists

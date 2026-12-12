@@ -21,8 +21,8 @@ img,
     filter: grayscale(100%);
 }
 
-/* The cover keeps its colors. */
-img[src$="cover.webp"] {
+/* The drawings (cover, agent pictures) keep their colors. */
+img[src$=".webp"] {
     filter: none;
 }
 
@@ -239,4 +239,151 @@ mark {
 
 .md-footer-meta {
     border-top: 1px solid var(--md-default-fg-color--lightest);
+}
+
+/* Tables: text size close to the page, no outer box, a strong line under
+   the header and thin lines between rows. */
+.md-typeset table:not([class]) {
+    font-size: 0.74rem;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+.md-typeset table:not([class]) th {
+    font-weight: 700;
+    background-color: transparent;
+    border-bottom: 2px solid var(--md-default-fg-color--light);
+    padding: 0.6em 1em 0.6em 0;
+}
+
+.md-typeset table:not([class]) td {
+    border-top: 1px solid var(--md-default-fg-color--lightest);
+    padding: 0.6em 1em 0.6em 0;
+    vertical-align: top;
+}
+
+.md-typeset table:not([class]) tbody tr:hover {
+    background-color: var(--md-default-fg-color--lightest);
+    box-shadow: none;
+}
+
+.md-typeset table:not([class]) code {
+    font-size: 0.92em;
+}
+
+/* Notes and warnings: text size close to the page, like tables. */
+.md-typeset .admonition,
+.md-typeset details {
+    font-size: 0.74rem;
+}
+
+/* Field names and values in tables stay on one line; only the last column
+   (notes) wraps. */
+.md-typeset table:not([class]) td:not(:last-child) code {
+    white-space: nowrap;
+    word-break: normal;
+}
+
+/* The agent cat, inline next to anything about the agent. */
+.md-typeset img[src$="agent-cat.webp"] {
+    height: 1.3em;
+    vertical-align: -0.3em;
+}
+
+.md-typeset h1 img[src$="agent-cat.webp"] {
+    height: 1.4em;
+    vertical-align: -0.2em;
+    margin-left: 0.2em;
+}
+
+/* Roadmap: the road drawn from the GitHub releases, and the release cards. */
+#release-road .rm-scroll {
+    overflow-x: auto;
+    border-radius: .4rem;
+    background: #f4f1ea;
+}
+
+#release-road .rm-scroll svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+#release-road .rm-cards {
+    display: grid;
+    gap: .6rem;
+    margin-top: 1.2rem;
+}
+
+#release-road .rm-card {
+    display: block;
+    padding: .6rem .8rem;
+    border: 1px solid var(--md-default-fg-color--lightest);
+    border-radius: .4rem;
+    color: var(--md-default-fg-color);
+    font-size: .74rem;
+}
+
+#release-road .rm-card:hover {
+    border-color: var(--md-accent-fg-color);
+}
+
+#release-road .rm-latest {
+    border-left: 4px solid #3c8a4f;
+}
+
+#release-road .rm-head {
+    display: block;
+}
+
+#release-road .rm-date {
+    float: right;
+    color: var(--md-default-fg-color--light);
+}
+
+#release-road .rm-text {
+    display: block;
+    font-weight: 400;
+    margin-top: .2rem;
+    color: var(--md-default-fg-color--light);
+}
+
+/* Database logos on the Roadmap, in their brand colors. */
+.md-typeset .db-logo {
+    height: 1.25em;
+    vertical-align: -0.25em;
+}
+.md-typeset .db-logo svg {
+    width: 1.25em;
+}
+.md-typeset .db-logo.mysql svg {
+    width: 2em;
+}
+.md-typeset .db-logo.pg { color: #4169e1; }
+/* The MySQL glyph fills only a thin band of its box, so it is drawn larger. */
+.md-typeset .db-logo.mysql {
+    color: #4479a1;
+    height: 2em;
+    vertical-align: -0.55em;
+}
+.md-typeset .db-logo.mariadb { color: #003545; }
+.md-typeset .db-logo.mongo { color: #47a248; }
+.md-typeset .db-logo.redis { color: #dc382d; }
+.md-typeset .db-logo.sqlite { color: #003b57; }
+
+/* The darkest brand colors would vanish on the dark theme. */
+[data-md-color-scheme="slate"] .md-typeset .db-logo.mariadb { color: #c0a080; }
+[data-md-color-scheme="slate"] .md-typeset .db-logo.sqlite { color: #5fa8d3; }
+
+/* The closed-road signs in Roadmap's "Not planned". */
+.md-typeset .no-logo {
+    color: #d0453a;
+}
+.md-typeset .no-logo svg {
+    width: 1.2em;
+}
+.md-typeset ul li:has(> .no-logo:first-child) {
+    list-style: none;
+    margin-left: 0;
 }
