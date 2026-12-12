@@ -7,10 +7,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/kushal1o1/bunker/internal/agent"
 	"github.com/kushal1o1/bunker/internal/backup"
 	"github.com/kushal1o1/bunker/internal/execx"
+	"github.com/kushal1o1/bunker/internal/notify"
 	"github.com/spf13/cobra"
 )
 
@@ -78,8 +80,15 @@ retention and restore run on your laptop. The config is
 			if err != nil {
 				return withConfigHint(cmd, err)
 			}
+			log := cmd.OutOrStdout()
+			// A bad notify URL must not stop the backup: say so and go on.
+			sender, nerr := notify.FromEnv()
+			if nerr != nil {
+				fmt.Fprintf(log, "%s %s: %v (notifications off)\n", time.Now().UTC().Format(time.RFC3339), cfg.Agent.Name, nerr)
+			}
 			store, status, err := agentStore(cfg)
 			if err != nil {
+				agent.NotifyFailure(cmd.Context(), sender, log, cfg.Agent.Name, err)
 				return err
 			}
 			r := &agent.Runner{
@@ -87,8 +96,9 @@ retention and restore run on your laptop. The config is
 				Store:   store,
 				Status:  status,
 				Exec:    execx.Local{},
-				Log:     cmd.OutOrStdout(),
+				Log:     log,
 				Version: version,
+				Notify:  sender,
 			}
 			_, err = r.RunOnce(cmd.Context())
 			return err
@@ -127,12 +137,15 @@ any check fails; warnings do not fail.`,
 			} else {
 				files = f
 			}
+			sender, nerr := notify.FromEnv()
 			c := &agent.Checker{
-				Cfg:     cfg,
-				Exec:    execx.Local{},
-				Files:   files,
-				Where:   "s3://" + cfg.Storage.S3.Bucket + "/" + cfg.Storage.S3.Prefix,
-				Version: version,
+				Cfg:       cfg,
+				Exec:      execx.Local{},
+				Files:     files,
+				Where:     "s3://" + cfg.Storage.S3.Bucket + "/" + cfg.Storage.S3.Prefix,
+				Version:   version,
+				Notify:    sender,
+				NotifyErr: nerr,
 			}
 			results := c.Run(cmd.Context())
 

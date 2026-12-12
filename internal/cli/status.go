@@ -12,6 +12,7 @@ import (
 	"github.com/kushal1o1/bunker/internal/agent"
 	"github.com/kushal1o1/bunker/internal/backup"
 	"github.com/kushal1o1/bunker/internal/model"
+	"github.com/kushal1o1/bunker/internal/notify"
 	"github.com/spf13/cobra"
 )
 
@@ -21,7 +22,8 @@ type serverFileReader interface {
 }
 
 func newStatusCmd() *cobra.Command {
-	return &cobra.Command{
+	var notifyFlag bool
+	cmd := &cobra.Command{
 		Use:   "status [server...]",
 		Short: "show each server's latest snapshot and last agent run",
 		Long: `One row per server: its newest complete snapshot, how old it is and its
@@ -30,20 +32,31 @@ size, and for servers with agent: true the result of the agent's last run
 
 Exits 1 when a server needs attention: it has no complete snapshot, its
 newest one is older than max_age (default 36h, marked "!" in AGE), or its
-agent's last run failed. Run it from cron to get told.`,
+agent's last run failed. Run it from cron to get told.
+
+--notify also sends a message (BUNKER_NOTIFY_URL, Telegram) when a server
+gets a new problem, once a day while it stays, and when it is OK again. What
+was sent is kept in ~/.local/state/bunker/notify.json, so a cron run every
+hour does not repeat it. A failed send is only a warning and never changes
+the exit code.`,
 		Example: `  # every server
   bunker status
 
   # some servers
-  bunker status web-01 db-02`,
+  bunker status web-01 db-02
+
+  # from cron on an always-on machine: a message when something changes
+  0 * * * *  bunker -c /etc/bunker/bunker.yaml status --notify`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runStatus(cmd, args)
+			return runStatus(cmd, args, notifyFlag)
 		},
 	}
+	cmd.Flags().BoolVar(&notifyFlag, "notify", false, "send a message when a server's state changes (needs "+notify.EnvURL+")")
+	return cmd
 }
 
-func runStatus(cmd *cobra.Command, args []string) error {
+func runStatus(cmd *cobra.Command, args []string, notifyFlag bool) error {
 	cfg, err := loadConfig()
 	if err != nil {
 		return err
@@ -112,6 +125,9 @@ func runStatus(cmd *cobra.Command, args []string) error {
 		if done < len(targets) {
 			progress(done)
 		}
+	}
+	if notifyFlag {
+		notifyStatus(ctx, cmd.ErrOrStderr(), configPath, rows, now)
 	}
 	if len(attention) > 0 {
 		return fmt.Errorf("%d server(s) need attention: %s", len(attention), strings.Join(attention, ", "))

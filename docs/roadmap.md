@@ -17,7 +17,7 @@
 
 ## Next
 
-1. `server check`, `--json`, failure notifications
+1. `--json`, more notify services (Discord, Slack, ntfy)
 2. Resumable uploads: skip artifacts already in S3
 
 ## More databases

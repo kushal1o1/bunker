@@ -10,6 +10,7 @@ import (
 	"github.com/kushal1o1/bunker/internal/agekey"
 	"github.com/kushal1o1/bunker/internal/backup"
 	"github.com/kushal1o1/bunker/internal/execx"
+	"github.com/kushal1o1/bunker/internal/notify"
 )
 
 // Status is <name>/status.json in S3, rewritten after every run, success or
@@ -40,6 +41,8 @@ type Runner struct {
 	Exec    execx.Executor
 	Log     io.Writer
 	Version string
+	// Notify is told when a run fails. Nil means notifications are off.
+	Notify notify.Sender
 }
 
 // RunOnce backs up everything in the config once, then writes status.json.
@@ -68,6 +71,7 @@ func (r *Runner) RunOnce(ctx context.Context) (*Status, error) {
 			name, st.Snapshot, st.Artifacts, backup.HumanBytes(st.Size), elapsed(st))
 	}
 	r.writeStatus(ctx, st)
+	NotifyFailure(ctx, r.Notify, r.Log, name, err)
 	return st, err
 }
 

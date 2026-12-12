@@ -190,6 +190,8 @@ Ready-made files: [`examples/agent/host/`](https://github.com/kushal1o1/bunker/t
         # An S3 key that can only upload: s3:PutObject and s3:AbortMultipartUpload.
         AWS_ACCESS_KEY_ID=
         AWS_SECRET_ACCESS_KEY=
+        # Optional: a Telegram message when a backup fails (see Notifications in the docs).
+        # BUNKER_NOTIFY_URL=https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>
         ```
 
 5. Check as the service will run (same user, same `agent.env`):
@@ -407,6 +409,8 @@ One agent container per server covers every project on it. Ready-made files:
         # An S3 key that can only upload: s3:PutObject and s3:AbortMultipartUpload.
         AWS_ACCESS_KEY_ID=
         AWS_SECRET_ACCESS_KEY=
+        # Optional: a Telegram message when a backup fails (see Notifications in the docs).
+        # BUNKER_NOTIFY_URL=https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>
         ```
 
 4. Set the owners. `pgpass` is read inside the container (uid `10001`);
