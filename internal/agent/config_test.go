@@ -78,6 +78,7 @@ func TestLoadRejects(t *testing.T) {
 		{"relative path", "/data/shop/uploads/", "data", "absolute path"},
 		{"root path", "/data/shop/uploads/", "/", "refusing to archive /"},
 		{"path twice", "[/data/shop/uploads/]", "[/data/shop/uploads/, /data/shop/uploads]", "listed twice"},
+		{"paths collide", "[/data/shop/uploads/]", "[/data/shop-uploads, /data/shop/uploads]", "would both be saved as"},
 		{"bad port", "      user: bunker\n", "      port: 70000\n", "port out of range"},
 	}
 	for _, tc := range cases {

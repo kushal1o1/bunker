@@ -128,7 +128,10 @@ func (c *Config) Validate() error {
 	if err := c.validatePostgres(); err != nil {
 		return err
 	}
-	return c.validatePaths()
+	if err := c.validatePaths(); err != nil {
+		return err
+	}
+	return backup.CheckArtifacts(c.Artifacts())
 }
 
 func (c *Config) validatePostgres() error {
