@@ -111,7 +111,7 @@ func (c *Config) Validate() error {
 		return errors.New("encryption.recipient is required (bunker keygen --public on your laptop)")
 	}
 	if _, err := agekey.ParseRecipient(c.Encryption.Recipient); err != nil {
-		return fmt.Errorf("encryption.recipient %q is not an age public key (age1...): %w", c.Encryption.Recipient, err)
+		return fmt.Errorf("encryption.recipient: %w", err)
 	}
 	if c.Storage.Dir != "" {
 		return errors.New("storage.dir is not allowed: an agent stores in S3 only")

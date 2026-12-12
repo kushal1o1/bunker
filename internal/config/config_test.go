@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"filippo.io/age"
 	"github.com/kushal1o1/bunker/internal/pathexp"
 )
 
@@ -373,6 +374,20 @@ encryption:
 		if err == nil || !strings.Contains(err.Error(), "encryption.recipient") {
 			t.Errorf("recipient %q: err = %v, want an encryption.recipient error", bad, err)
 		}
+	}
+
+	// A private key pasted by mistake must not be printed back: the error
+	// reaches logs and config check output.
+	id, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = Load(writeTemp(t, "bunker.yaml", base+"  recipient: "+id.String()+"\n"))
+	if err == nil || !strings.Contains(err.Error(), "private key") {
+		t.Fatalf("private key as recipient: err = %v, want it called a private key", err)
+	}
+	if strings.Contains(err.Error(), id.String()[15:40]) {
+		t.Errorf("the error repeats the private key: %v", err)
 	}
 }
 

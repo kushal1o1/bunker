@@ -157,7 +157,7 @@ func (c *Config) Validate() error {
 	}
 	if r := c.Encryption.Recipient; r != "" {
 		if _, err := agekey.ParseRecipient(r); err != nil {
-			return fmt.Errorf("encryption.recipient %q is not an age public key (age1...): %w", r, err)
+			return fmt.Errorf("encryption.recipient: %w", err)
 		}
 	}
 	for name, s := range c.Servers {
