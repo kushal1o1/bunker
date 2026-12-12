@@ -55,7 +55,9 @@ func (a *PostgresArtifact) Argv() []string {
 	if a.User != "" {
 		args = append(args, "-U", a.User)
 	}
-	return append(args, a.DB)
+	// "--" ends the options: a database name starting with "-" (say
+	// --file=/tmp/x, which would write on the server) stays a name.
+	return append(args, "--", a.DB)
 }
 
 // ProbeArgv is Argv with --schema-only: the same connection and login as a
@@ -101,5 +103,7 @@ func (a *FilesArtifact) FilePath() string {
 
 func (a *FilesArtifact) Argv() []string {
 	parent, base := path.Dir(a.RemotePath), path.Base(a.RemotePath)
-	return []string{"tar", "-C", parent, "-cf", "-", base}
+	// "--" ends the options: a folder named like --checkpoint-action=...
+	// stays a name instead of becoming a tar option.
+	return []string{"tar", "-C", parent, "-cf", "-", "--", base}
 }

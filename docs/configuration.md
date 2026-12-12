@@ -234,7 +234,7 @@ backup:
 | `/var/www/blog/uploads` | `files/var-www-blog-uploads.tar.zst.age` |
 | `/etc/nginx` | `files/etc-nginx.tar.zst.age` |
 
-On the server bunker runs `tar -C <parent> -cf - <name>`, so the archive
+On the server bunker runs `tar -C <parent> -cf - -- <name>`, so the archive
 contains the folder itself (for example `media/...`), not the full path.
 
 Things to watch for:
