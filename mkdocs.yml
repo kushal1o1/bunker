@@ -37,7 +37,7 @@ theme:
     - toc.follow
     - content.code.copy
 
-copyright: bunker is MIT licensed
+copyright: 'bunker is MIT licensed · <a href="https://kushal1o1.github.io/bunker/llms.txt">llms.txt</a> for AI agents'
 
 extra:
   generator: false
