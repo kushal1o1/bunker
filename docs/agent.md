@@ -1,3 +1,7 @@
+---
+description: "Run bunker on the server itself: it backs up and pushes to S3 with an upload-only key, as a systemd timer or a Docker container."
+---
+
 # Agent mode ![](assets/images/agent-cat.webp)
 
 Run bunker on the server itself. It backs the server up and pushes straight

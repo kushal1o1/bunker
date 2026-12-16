@@ -1,3 +1,7 @@
+---
+description: "Where bunker has been and where it is going: every release so far, what comes next, the databases planned, and what is not planned and why."
+---
+
 # Roadmap
 
 Where bunker has been and where it is going. The road is drawn from the

@@ -1,3 +1,7 @@
+---
+description: "Install bunker, create an encryption key, set up a read-only server user, then take, verify and restore your first encrypted backup."
+---
+
 # Getting Started
 
 ## 1. Install

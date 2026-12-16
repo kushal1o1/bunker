@@ -1,3 +1,7 @@
+---
+description: "How bunker prunes old snapshots: keep daily, weekly and monthly backups, with a worked example and the safety rules that protect your newest data."
+---
+
 # Retention
 
 bunker never deletes anything on its own. Every `backup run` adds a snapshot,

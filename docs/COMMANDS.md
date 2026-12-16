@@ -1,3 +1,7 @@
+---
+description: "Reference for every bunker command with examples: backup run, list, verify, restore, retention apply, storage sync, config check and keygen."
+---
+
 # Commands
 
 Every command also has built-in help with the same examples:

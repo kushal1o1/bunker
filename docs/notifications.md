@@ -1,3 +1,7 @@
+---
+description: "Get a message when a backup fails or stops, from the agent or from bunker status, with the notify URL kept secret and never printed."
+---
+
 # Notifications
 
 bunker can send a message, to Telegram for now, when a backup fails or stops.

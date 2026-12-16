@@ -1,3 +1,7 @@
+---
+description: "Every bunker.yaml field: servers, PostgreSQL databases, paths, SSH, local and S3 storage, age encryption keys, retention and validation rules."
+---
+
 # Configuring bunker.yaml
 
 bunker reads one YAML file that describes your servers, what to back up from
