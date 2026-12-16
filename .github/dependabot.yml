@@ -1,0 +1,14 @@
+# Actions are pinned to commit SHAs. Dependabot opens a PR when a new
+# release is out, with the SHA and the version comment updated.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # One PR for all action updates instead of one per action.
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
