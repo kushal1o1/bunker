@@ -60,6 +60,27 @@ nav:
 
 plugins:
   - search
+  # llms.txt, llms-full.txt and a Markdown copy of every page, for agents.
+  - llmstxt:
+      markdown_description: >
+        bunker is an open-source backup orchestrator written in Go. It takes
+        encrypted (age), compressed (zstd) and checksummed backups of PostgreSQL
+        databases and folders, over SSH from your machine or from an agent on the
+        server, to local disk or S3. It never writes to the servers it backs up.
+      full_output: llms-full.txt
+      sections:
+        Start:
+          - index.md
+          - getting-started.md
+        Guides:
+          - configuration.md
+          - agent.md
+          - retention.md
+          - notifications.md
+        Reference:
+          - COMMANDS.md
+        Project:
+          - roadmap.md
 
 markdown_extensions:
   - admonition
